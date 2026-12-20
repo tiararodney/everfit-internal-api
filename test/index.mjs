@@ -31,7 +31,7 @@ assert.equal(mdy("2026-08-13"), "08-13-2026");
     "agent-device-os": "35 (15)",
     accept: "application/json",
   });
-  assert.throws(() => identityHeaders("no-such-app"), /add it to src\/apps\.json/);
+  assert.throws(() => identityHeaders("no-such-app"), /everfit login --list-apps/);
 }
 assert.equal(mdy("08-13-2026"), "08-13-2026"); // already API format, passed through
 // Negative offsets are future dates — the default end_date needs them to show upcoming workouts.

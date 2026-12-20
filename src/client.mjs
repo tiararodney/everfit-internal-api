@@ -17,7 +17,7 @@ const DEFAULT_BASE = "https://api-prod4.everfit.io/api";
  */
 export function identityHeaders(app) {
   const a = typeof app === "string" ? APPS[app] : app;
-  if (!a) throw new Error(`unknown app identity: ${app} — add it to src/apps.json`);
+  if (!a) throw new Error(`unknown app identity: ${app} — run \`everfit login --list-apps\` for the ones in src/apps.json`);
   const fill = (s) => s?.replace(/\{([\w-]+)\}/g, (_, k) => a[k] ?? "");
   return {
     "x-app-type": a["x-app-type"],
@@ -341,6 +341,7 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     return {
       token: d.token,
       clientId: d.user?._id ?? decodeToken(d.token).clientId,
+      isTrainer: decodeToken(d.token).isTrainer,
       user: d.user,
       // Trust the token's own exp; token_expiry (~10 days, as ms) is the fallback.
       expiresAt: decodeToken(d.token).expiresAt ?? Date.now() + (d.token_expiry ?? 0),

@@ -19,6 +19,7 @@
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { createClient, decodeToken } from "./client.mjs";
+import APPS from "./apps.json" with { type: "json" };
 import { clearSession, permissionWarning, readSession, sessionPath, storedClientOptions, writeSession } from "./store.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -98,6 +99,17 @@ const everfit = createClient(storedClientOptions());
 try {
   switch (cmd) {
     case "login": {
+      if (flags.has("--list-apps")) {
+        // The identities live in src/apps.json; --app picks one by key.
+        out(
+          Object.fromEntries(
+            Object.entries(APPS)
+              .filter(([k]) => !k.startsWith("_"))
+              .map(([k, v]) => [k, { "x-app-type": v["x-app-type"], "login-path": v["login-path"], "base-url": v["base-url"], "app-version": v["app-version"] ?? null }]),
+          ),
+        );
+        break;
+      }
       const email = process.env.EVERFIT_EMAIL || args[0] || (await ask("Everfit email: "));
       const password = process.env.EVERFIT_PASSWORD || (await ask("Password: ", { hidden: true }));
       // A stable device id is what Everfit trusts after 2FA, so reuse the stored one across logins.
@@ -118,7 +130,7 @@ try {
         clientId: s.clientId,
         expiresAt: s.expiresAt,
       });
-      console.error(`Logged in as ${email} (app: ${app}, shard: ${fresh.baseUrl}).`);
+      console.error(`Logged in as ${email} (app: ${app}, role: ${s.isTrainer ? "trainer" : "client"}, shard: ${fresh.baseUrl}).`);
       console.error(`Session saved to ${sessionPath()} (mode 600).`);
       console.error(`Token expires ${iso(s.expiresAt)}.`);
       console.error(
@@ -144,6 +156,7 @@ try {
       out({
         email: s.email,
         app: s.app ?? "ios-client",
+        role: decodeToken(s.token ?? "").isTrainer ? "trainer" : "client",
         baseUrl: s.baseUrl,
         clientId: s.clientId ?? decodeToken(s.token ?? "").clientId,
         expiresAt: iso(expiresAt),
@@ -368,7 +381,7 @@ try {
     default:
       console.error(
         "commands:\n" +
-          "  login [--save-password] [--app android-coach] | whoami | logout\n" +
+          "  login [--save-password] [--app <identity>] [--list-apps] | whoami | logout\n" +
           "  sessions [--client <id>] [start] [end]    workouts, YYYY-MM-DD, default -7d..+14d\n" +
           "  days [--client <id>] [start] [end]        raw day-by-day payload, includes rest days\n" +
           "  workout <id> [--raw] | profile\n" +
