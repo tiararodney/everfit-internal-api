@@ -258,21 +258,31 @@ Coaches log in with the coach app's identity (the client app's login refuses tra
 EVERFIT_PROFILE=coach node src/cli.mjs login --app android-coach --save-password
 ```
 
-Then the same binary drives the roster — every command reads whichever profile `EVERFIT_PROFILE`
-selects:
+The commands themselves are role-agnostic — `EVERFIT_PROFILE` picks the seat, and `--client`
+says whose data on the shared commands:
 
 ```bash
-everfit coach-clients [search] [--archived]  # the roster, with last-engaged times
-everfit coach-client <client_id>             # profile, compliance (tracked vs assigned), toggles
-everfit coach-sessions <client_id> [start] [end]   # their assigned workouts
-everfit coach-workout <assignment_id> [--raw]      # one of their workouts in full
+everfit clients [search] [--archived]       # the roster, with last-engaged times
+everfit client <client_id>                  # profile, compliance (tracked vs assigned), toggles
+everfit sessions --client <id> [start] [end]   # their assigned workouts
+everfit days --client <id> [start] [end]        # the raw calendar
+everfit workout <assignment_id>             # one of their workouts in full
+everfit workouts [search]                  # the library of workouts I can assign
+everfit assign <workout_id> --client <id> [--date YYYY-MM-DD] [--dry-run]
+everfit unassign <assignment_id>           # the undo for assign
 ```
 
-- `coach-client`'s compliance block is the "are they keeping up" glance: assigned vs. tracked
+- `client`'s compliance block is the "are they keeping up" glance: assigned vs. tracked
   workouts for the last 7/14 days and per week.
+- **`assign` writes** — the client sees the workout on their calendar. `--dry-run` prints the
+  request without sending, and the output's `undo` field is the exact `unassign` command (both
+  endpoints round-trip verified).
 - Everything client-side works from the coach's seat too: the training/metric/macro reads take a
-  `client` parameter (that is all the app does differently), so `coach-sessions` is the same
+  `client` parameter (that is all the app does differently), so `sessions --client` is the same
   shaping as `sessions`.
+- An account can hold both a trainer and a client profile (coaches who are clients too): the
+  client app's login then picks the client profile, so the plain `everfit login` stores that one
+  alongside the coach session under its own `EVERFIT_PROFILE`.
 
 - `--duration` is minutes. With no `--start`, the session is assumed to have just ended.
 - Metric flags: `--distance --hr --calories --elevation --cadence --power --reps`. A bare number

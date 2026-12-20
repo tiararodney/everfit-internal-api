@@ -973,10 +973,12 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
   assert.equal(s.archived, false);
 
   const calls = [];
+  const sent = [];
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     calls.push(u);
+    sent.push({ u, method: init.method ?? "GET", body: init.body && JSON.parse(init.body) });
     const data = u.includes("clients_mobile_list")
       ? { data: [{ _id: "c1", first_name: "Kris", last_name: "Wilson", is_archived: false }], total: 1 }
       : u.includes("dashboard/mobile")
@@ -985,6 +987,10 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
       ? { data: [{ type: "training", title: "Training", state: true }] }
       : u.includes("simple_client_profile")
       ? { data: { _id: "c1", first_name: "Kris", last_name: "Wilson", trainers: [{ trainer: "t1", active: true, updatedAt: 1 }] } }
+      : u.endsWith("workout/v2/assign")
+      ? { data: { _id: "a1", day: "12-28-2026" } }
+      : u.includes("list_mobile")
+      ? { data: [{ _id: "w1", title: "Lower Body" }], total: 1 }
       : u.includes("assignments/mobile")
       ? { day_data: [] }
       : u.includes("get-full-list-client-body-metric")
@@ -1012,6 +1018,24 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
     assert.match(calls.at(-1), /client=c1/);
     await c.listBodyMetrics({ client: "c1" });
     assert.match(calls.at(-1), /clientId=c1/);
+
+    // The coach write: the app's {workout, client, date, timezone} to workout/v2/assign,
+    // and the delete endpoint as its undo (round trip verified live 2026-12-20).
+    assert.equal((await c.listWorkouts()).workouts[0].workout_id, "w1");
+    const assigned = await c.assignWorkout({ workout: "w1", client: "c1", date: "2026-12-28" });
+    assert.equal(assigned.assignment_id, "a1");
+    assert.equal(assigned.undo, "everfit unassign a1");
+    const post = sent.find((s) => s.method === "POST");
+    assert.match(post.u, /workout\/v2\/assign$/);
+    assert.equal(post.body.workout, "w1");
+    assert.equal(post.body.client, "c1");
+    assert.equal(post.body.date, "2026-12-28");
+    assert.ok(post.body.timezone, "the endpoint refuses an assign without a timezone");
+    await assert.rejects(c.assignWorkout({ client: "c1" }), /needs a workout id/);
+    await assert.rejects(c.assignWorkout({ workout: "w1" }), /needs a client id/);
+
+    await c.unassignWorkout("a1");
+    assert.match(sent.find((s) => s.method === "DELETE").u, /workout\/v2\/assignment\/a1\/delete$/);
   } finally {
     globalThis.fetch = realFetch;
   }

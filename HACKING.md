@@ -202,6 +202,12 @@ action, so the traffic does not show them.
   `trainer/v2/clients_mobile_list` (roster), `client_management/simple_client_profile`,
   `trainer/client_info/feature_preferences`, and `workout/v2/assignment/dashboard/mobile`
   (assigned-vs-tracked compliance). Training, body-metric and macro endpoints are shared with the
-  client side and simply take a `client`/`clientId` parameter — the request models for writes
-  (`assignment/add`, `workout/assign`, `trainer/invite`) are in the decompile's
-  `com/everfit/coach_data/request/` when we get to them.
+  client side and simply take a `client`/`clientId` parameter. Writing: `POST
+  workout/v2/assign` takes exactly `{workout, client, date, timezone}` (mapped field-by-field via
+  the 400 validation oracle with nonexistent ids, then trusted only after a create-and-delete
+  round trip — `DELETE workout/v2/assignment/{aid}/delete` is the undo; verified 2026-12-20). The
+  richer write (`POST workout/v2/assignment/add` — create a workout *and* assign it) and
+  `POST trainer/invite` (whose body wants a `clientInfo` object) still need the decompile's
+  `com/everfit/coach_data/request/` models. An account may hold both a trainer and a client
+  profile: `auth/login/` then returns the client profile's id, so the same credentials log in
+  twice — one session per `EVERFIT_PROFILE`.

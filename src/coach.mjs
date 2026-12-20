@@ -26,7 +26,7 @@ export function summarizeClient(c) {
 /**
  * @param {object} core the createClient() closure: its get/send/login
  */
-export function createCoachApi({ get }) {
+export function createCoachApi({ get, send }) {
   return {
     /**
      * My clients (the roster) — GET trainer/v2/clients_mobile_list.
@@ -81,6 +81,52 @@ export function createCoachApi({ get }) {
       if (!clientId) throw new Error("getClientFeatures needs a client id — see listClients");
       const res = await get("trainer/client_info/feature_preferences", { client: clientId });
       return (res.data ?? []).map((f) => ({ type: f.type, title: f.title, enabled: f.state }));
+    },
+
+    /** Workouts in my library — the pool I assign to clients. GET workout/v2/list_mobile. */
+    async listWorkouts({ q, page = 1, perPage = 20 } = {}) {
+      const res = await get("workout/v2/list_mobile", { page, per_page: perPage, q });
+      const workouts = (res.data ?? []).map((w) => ({ workout_id: w._id, title: w.title ?? null }));
+      return { total: res.total ?? workouts.length, workouts };
+    },
+
+    /**
+     * Assign a workout from my library to a client's calendar — POST workout/v2/assign.
+     * THIS WRITES: the client sees the workout. The body is the app's {workout, client, date,
+     * timezone} and was validated with a create-and-delete round trip (2026-12-20); undo with
+     * unassignWorkout — the returned `undo` field has the exact command.
+     *
+     * @param {object} a
+     * @param {string} a.workout    workout id from listWorkouts
+     * @param {string} a.client     client id from listClients
+     * @param {string} [a.date]     YYYY-MM-DD or ISO; defaults to today
+     * @param {string} [a.timezone] defaults to the system timezone
+     */
+    async assignWorkout({ workout, client, date, timezone } = {}) {
+      if (!workout) throw new Error("assignWorkout needs a workout id — see listWorkouts");
+      if (!client) throw new Error("assignWorkout needs a client id — see listClients");
+      const body = {
+        workout,
+        client,
+        date: date ?? new Date().toISOString().slice(0, 10),
+        timezone: timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC",
+      };
+      const res = await send("POST", "workout/v2/assign", body);
+      const a = res.data ?? res;
+      return {
+        assignment_id: a._id,
+        day: a.day ?? body.date,
+        client_id: client,
+        workout_id: workout,
+        undo: `everfit unassign ${a._id}`,
+      };
+    },
+
+    /** Remove an assigned workout from a client's calendar — the undo for assignWorkout. */
+    async unassignWorkout(assignmentId) {
+      if (!assignmentId) throw new Error("unassignWorkout needs an assignment id");
+      await send("DELETE", `workout/v2/assignment/${assignmentId}/delete`);
+      return { assignment_id: assignmentId, removed: true };
     },
   };
 }

@@ -35,7 +35,7 @@ const METRIC_FLAGS = {
   power: "power",
   reps: "reps",
 };
-const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", "app", ...Object.keys(METRIC_FLAGS)]);
+const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", "app", "client", ...Object.keys(METRIC_FLAGS)]);
 const opts = {};
 const args = [];
 for (let i = 0; i < rest.length; i++) {
@@ -154,10 +154,10 @@ try {
       break;
     }
     case "sessions":
-      out(await everfit.listTrainingSessions({ start_date: args[0], end_date: args[1] }));
+      out(await everfit.listTrainingSessions({ start_date: args[0], end_date: args[1], client: opts.client }));
       break;
     case "days":
-      out(await everfit.assignmentsRaw({ start_date: args[0], end_date: args[1] }));
+      out(await everfit.assignmentsRaw({ start_date: args[0], end_date: args[1], client: opts.client }));
       break;
     case "workout":
       if (!args[0]) throw new Error("usage: workout <assignment_id> [--raw]");
@@ -323,12 +323,12 @@ try {
       );
       break;
     }
-    case "coach-clients": {
+    case "clients": {
       out(await everfit.listClients({ q: args[0], archived: flags.has("--archived") }));
       break;
     }
-    case "coach-client": {
-      if (!args[0]) throw new Error("usage: coach-client <client_id>  (ids from coach-clients)");
+    case "client": {
+      if (!args[0]) throw new Error("usage: client <client_id>  (ids from clients)");
       out({
         profile: await everfit.getClientProfile(args[0]),
         compliance: await everfit.getClientCompliance(args[0]),
@@ -336,14 +336,27 @@ try {
       });
       break;
     }
-    case "coach-sessions": {
-      if (!args[0]) throw new Error("usage: coach-sessions <client_id> [start] [end]");
-      out(await everfit.listTrainingSessions({ client: args[0], start_date: args[1], end_date: args[2] }));
+    case "workouts": {
+      out(await everfit.listWorkouts({ q: args[0] }));
       break;
     }
-    case "coach-workout": {
-      if (!args[0]) throw new Error("usage: coach-workout <assignment_id>");
-      out(await everfit.getTrainingSession(args[0], { raw: flags.has("--raw") }));
+    case "assign": {
+      if (!args[0]) throw new Error("usage: assign <workout_id> --client <client_id> [--date YYYY-MM-DD] [--dry-run]");
+      if (!opts.client) throw new Error("assign needs --client <client_id>  (ids from clients)");
+      if (flags.has("--dry-run")) {
+        out({
+          method: "POST",
+          path: "workout/v2/assign",
+          body: { workout: args[0], client: opts.client, date: opts.date, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        });
+        break;
+      }
+      out(await everfit.assignWorkout({ workout: args[0], client: opts.client, date: opts.date }));
+      break;
+    }
+    case "unassign": {
+      if (!args[0]) throw new Error("usage: unassign <assignment_id>  (undo for assign)");
+      out(await everfit.unassignWorkout(args[0]));
       break;
     }
     case "get": {
@@ -356,7 +369,9 @@ try {
       console.error(
         "commands:\n" +
           "  login [--save-password] [--app android-coach] | whoami | logout\n" +
-          "  sessions [start] [end] | days [start] [end] | workout <id> [--raw] | profile\n" +
+          "  sessions [--client <id>] [start] [end]    workouts, YYYY-MM-DD, default -7d..+14d\n" +
+          "  days [--client <id>] [start] [end]        raw day-by-day payload, includes rest days\n" +
+          "  workout <id> [--raw] | profile\n" +
           "  activities [search]                       list activity types you can log\n" +
           "  log <activity> --duration <min> [--start <time>] [--end <time>]\n" +
           "      [--distance 7.22km] [--hr 126] [--calories 500] [--elevation 40m]\n" +
@@ -378,10 +393,11 @@ try {
           "  chat-messages [room_id] [--limit 20] [--before <message_key>]\n" +
           "  chat-compose <message> [--room <id>] [--partner <id>] [--reply <key>]\n" +
           "      prepares the send request and stops there — nothing is sent\n" +
-          "  coach-clients [search] [--archived]      my client roster (trainer accounts)\n" +
-          "  coach-client <client_id>                 profile, compliance and feature toggles\n" +
-          "  coach-sessions <client_id> [start] [end] their assigned workouts\n" +
-          "  coach-workout <assignment_id> [--raw]    one of their workouts in full\n" +
+          "  clients [search] [--archived]             my client roster (trainer accounts)\n" +
+          "  client <client_id>                        their profile, compliance, feature toggles\n" +
+          "  workouts [search]                         workout library I can assign\n" +
+          "  assign <workout_id> --client <client_id> [--date YYYY-MM-DD] [--dry-run]\n" +
+          "  unassign <assignment_id>                  undo an assign\n" +
           "  get <path> [k=v ...]                      any endpoint",
       );
       process.exit(1);
