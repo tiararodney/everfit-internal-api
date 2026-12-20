@@ -623,6 +623,154 @@ server.registerTool(
   json((a) => everfit.rateWorkout(a.assignment_id, a.rating)),
 );
 
+server.registerTool(
+  "get_macro_goals",
+  {
+    description:
+      "My macro-nutrition goals per day type (training_day / rest_day): the targets my coach set " +
+      "that get_macro_day measures against. Trainer accounts pass client_id. Read-only.",
+    inputSchema: {
+      type: z.string().optional().describe("'training_day' or 'rest_day'; omit for both"),
+      client_id: z.string().optional().describe("trainer accounts: whose goals"),
+    },
+  },
+  json((a) => everfit.getMacroGoals({ type: a.type, client: a.client_id })),
+);
+
+server.registerTool(
+  "set_macro_goal",
+  {
+    description:
+      "Set my macro-nutrition goal for a day type (trainer accounts set it for a client). THIS " +
+      "WRITES REAL DATA — confirm the numbers with me first and never invent them. The server " +
+      "recomputes calories from the macros (protein*4 + carbs*4 + fat*9). Returns an undo that " +
+      "restores the previous goal.",
+    inputSchema: {
+      protein: z.number().describe("grams"),
+      carbs: z.number().describe("grams"),
+      fat: z.number().describe("grams"),
+      calories: z.number().optional().describe("advisory — recomputed server-side"),
+      type: z.string().optional().describe("'training_day' (default) or 'rest_day'"),
+      setting: z.string().optional().describe("'all_macro' (default) | 'protein_calories' | 'calories_only'"),
+      client_id: z.string().optional().describe("trainer accounts: whose goal"),
+    },
+  },
+  json((a) =>
+    everfit.setMacroGoal({
+      protein: a.protein,
+      carbs: a.carbs,
+      fat: a.fat,
+      calories: a.calories,
+      type: a.type,
+      setting: a.setting,
+      client: a.client_id,
+    }),
+  ),
+);
+
+server.registerTool(
+  "search_foods",
+  {
+    description:
+      "Search the food database (nutrition-ai) — foods I can log with log_food, each with its " +
+      "nutrition. Read-only.",
+    inputSchema: { query: z.string(), page: z.number().optional(), per_page: z.number().optional() },
+  },
+  json((a) => everfit.searchFoods({ q: a.query, page: a.page, perPage: a.per_page })),
+);
+
+server.registerTool(
+  "list_food_journal",
+  {
+    description: "My logged-food journal (the food diary, distinct from the meal tracker's log_meal). Read-only.",
+    inputSchema: {
+      search: z.string().optional(),
+      saved: z.boolean().optional().describe("only saved (reusable) entries"),
+      page: z.number().optional(),
+      per_page: z.number().optional(),
+    },
+  },
+  json((a) => everfit.listFoods({ search: a.search, saved: a.saved, page: a.page, perPage: a.per_page })),
+);
+
+server.registerTool(
+  "log_food",
+  {
+    description:
+      "Log a food item to my food diary (the app's food-journal flow — distinct from log_meal's " +
+      "quick-add). THIS WRITES REAL DATA my coach can see — confirm the food and numbers with me " +
+      "first. Returns the food_id and an undo that removes both the entry and its meal shell.",
+    inputSchema: {
+      name: z.string(),
+      calories: z.number(),
+      protein: z.number().optional().describe("grams, default 0"),
+      carbs: z.number().optional().describe("grams, default 0"),
+      fat: z.number().optional().describe("grams, default 0"),
+      servings: z.number().optional().describe("default 1"),
+      category: z.string().optional().describe("breakfast | lunch | dinner | snack | none"),
+      day: z.string().optional().describe("YYYY-MM-DD, default today"),
+      image: z.string().optional().describe("a photo URI; a placeholder is used when omitted"),
+      client_id: z.string().optional().describe("trainer accounts: whose diary"),
+    },
+  },
+  json((a) =>
+    everfit.logFood({
+      name: a.name,
+      calories: a.calories,
+      protein: a.protein,
+      carbs: a.carbs,
+      fat: a.fat,
+      servings: a.servings,
+      category: a.category,
+      day: a.day,
+      image: a.image,
+      client: a.client_id,
+    }),
+  ),
+);
+
+server.registerTool(
+  "delete_food",
+  {
+    description:
+      "Delete a food-diary entry (and its meal shell when meal_id is given). THIS WRITES — it is " +
+      "the undo for log_food, which returns the exact ids to pass here.",
+    inputSchema: {
+      food_id: z.string(),
+      meal_id: z.string().optional().describe("the entry's meal shell, from log_food"),
+    },
+  },
+  json((a) => everfit.deleteFood(a.food_id, { mealId: a.meal_id })),
+);
+
+server.registerTool(
+  "save_food",
+  {
+    description:
+      "Save or unsave a food-diary entry as a reusable food. Mild write — confirm before saving " +
+      "someone else's food to my list.",
+    inputSchema: { food_id: z.string(), saved: z.boolean().optional().describe("default true; false unsaves") },
+  },
+  json((a) => everfit.setFoodSaved(a.food_id, a.saved ?? true)),
+);
+
+server.registerTool(
+  "list_meal_plans",
+  {
+    description:
+      "Meal plans assigned to me. Feature-gated: answers a permission error unless my coach " +
+      "enabled Meal Plans. Read-only.",
+    inputSchema: {},
+  },
+  json(() => everfit.listMealPlans()),
+);
+
+server.registerTool(
+  "list_habits",
+  { description: "My habits today and their state. Read-only.", inputSchema: {} },
+  json(() => everfit.listHabits()),
+);
+
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(realpathSync(entry)).href) {

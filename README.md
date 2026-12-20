@@ -175,6 +175,15 @@ long-lived unattended install needs the password to keep working.
 | `log_saved_meal({template_id, servings?, category?, day?, time?})` | **Writes.** Logs a saved template again, scaled by servings. Returns the new `meal_id` and an `undo` command. |
 | `save_meal(meal_id)` | **Writes.** Saves a logged meal as a reusable template (the app's "Save meal"). Undo with `unsave_meal`. |
 | `unsave_meal(meal_id)` | **Writes.** Removes a meal from the templates. The meal stays logged. |
+| `get_macro_goals(type?, client_id?)` | Macro goals per day type (training_day / rest_day) — the targets `get_macro_day` measures against. |
+| `set_macro_goal({protein, carbs, fat, calories?, type?, setting?, client_id?})` | **Writes.** Sets the macro goal (the server recomputes calories from the macros). Returns an `undo` that restores the previous goal. |
+| `search_foods(query)` | Search the food database — foods `log_food` can log, with their nutrition. |
+| `list_food_journal(search?, saved?)` | My food diary (distinct from `log_meal`'s quick-add tracker). |
+| `log_food({name, calories, protein?, carbs?, fat?, servings?, category?, day?, image?})` | **Writes.** Logs a food item to the diary (the two-step shell + item flow). Returns an `undo` that removes both. |
+| `delete_food({food_id, meal_id?})` | **Writes.** Deletes a diary entry — the undo for `log_food`. |
+| `save_food({food_id, saved?})` | **Writes.** Saves/un-saves a diary entry as a reusable food. |
+| `list_meal_plans()` | Meal plans assigned to me (feature-gated by the coach). |
+| `list_habits()` | My habits today. |
 | `list_chat_rooms(search?, include_archived?)` | Chat conversations (the coach chat inbox) with names, unread counts and last messages. The 1:1 chat with your coach is the `direct` room. |
 | `read_chat_messages(room_id?, limit?, before?)` | Messages of a conversation, oldest first. Defaults to your coach chat. `before` (a message `key`) pages further back. |
 | `prepare_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends nothing.** Drafts a chat message: resolves the room and returns the exact request that would post it, then stops. |
@@ -188,7 +197,8 @@ long-lived unattended install needs the password to keep working.
 | `delete_client(client_id)` | **Writes, destructive.** Removes a client from the roster — the undo for `invite_client`. |
 
 `log_activity`, `log_body_metric`, `log_meal`, `remove_meal`, `log_saved_meal`, `save_meal`,
-`unsave_meal`, `log_workout`, `reset_workout`, `move_workout`, `cancel_workout`, `copy_workout`,
+`unsave_meal`, `set_macro_goal`, `log_food`, `delete_food`, `save_food`, `log_workout`,
+`reset_workout`, `move_workout`, `cancel_workout`, `copy_workout`,
 `high_five_workout`, `rate_workout`, `assign_workout`, `unassign_workout`,
 `create_and_assign_workout`, `invite_client`
 and `delete_client` are the
@@ -217,6 +227,12 @@ everfit workout-log <assignment_id> [--note ...] [--rating 1-5] [--duration 45] 
 everfit workout-reset <assignment_id>   # the undo for workout-log
 everfit workout-move <id> <date> | workout-copy <id> --date <d> [--client <id>]
 everfit workout-cancel <id> | workout-highfive <id> | workout-rate <id> <1-5>
+everfit macro-goal [--type ...] [--client <id>]
+everfit macro-goal-set --protein 150 --carbs 200 --fat 60 [--type ...] [--client <id>]
+everfit food-search <query> | food-journal [search] [--saved]
+everfit food-log <name> --calories N [--protein G --carbs G --fat G] [--servings N]
+everfit food-delete <food_id> [--meal <id>] | food-save <id> | food-unsave <id>
+everfit meal-plans | habits
 everfit workout <assignment_id> --raw  # untouched API payload
 everfit profile
 everfit get <path> [k=v ...]           # any endpoint, e.g. get habits/client-today

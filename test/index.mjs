@@ -1186,4 +1186,65 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
   }
 }
 
+// --- nutrition: macro goals (set + restore) and the two-step food journal ---
+{
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    sent.push({ u, method: init.method ?? "GET", body: init.body && JSON.parse(init.body) });
+    const data = u.includes("get-macro-goal")
+      ? { data: [{ type: "training_day", setting: "all_macro", updatedAt: 1, value: { calories: 1800, protein: 110, carbs: 160, fat: 80 } }] }
+      : u.endsWith("set-macro-goal")
+      ? { data: { value: { calories: 2030, protein: 140, carbs: 210, fat: 70 } } }
+      : u.endsWith("macro/add-meal")
+      ? { data: { value: "m1", title: "Oats", day: "12-20-2026", logged_time: "x", category_name: "snack" } }
+      : u.includes("get-macro-day-view")
+      ? { data: { meals: [{ _id: "meal1", title: "Oats", value: { _id: "m1" } }] } }
+      : u.endsWith("log-food-macros") && init.method === "POST"
+      ? { data: { _id: "f1" } }
+      : { data: {} };
+    return new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const c = createClient({ token: jwt({ profileId: "c1", exp: inDays(10) }), clientId: "c1" });
+
+    // Goals: the wire is {type, macro: {...}, setting} — MacroSetGoalRequest — and the undo
+    // restores the previous numbers (the server recomputes calories from P*4+C*4+F*9).
+    const goal = await c.setMacroGoal({ protein: 140, carbs: 210, fat: 70, calories: 2100 });
+    assert.deepEqual(goal.goal, { calories: 2030, protein: 140, carbs: 210, fat: 70 });
+    assert.equal(goal.undo, "everfit macro-goal-set --type training_day --setting all_macro --protein 110 --carbs 160 --fat 80");
+    const gp = sent.find((s) => s.u.endsWith("set-macro-goal"));
+    assert.deepEqual(gp.body.macro, { type: "gram", calories: 2100, protein: 140, carbs: 210, fat: 70 });
+    assert.equal(gp.body.setting, "all_macro");
+    await assert.rejects(c.setMacroGoal({ protein: 1 }), /needs protein, carbs and fat/);
+
+    // The food journal is two steps: the add-meal shell plus the log-food-macros item (whose
+    // `image` demands a URI), joined back to the shell's meal_id by the day listing.
+    const food = await c.logFood({ name: "Oats", calories: 300, protein: 10, category: "snack" });
+    assert.deepEqual({ food_id: food.food_id, meal_id: food.meal_id }, { food_id: "f1", meal_id: "meal1" });
+    assert.equal(food.undo, "everfit food-delete f1 --meal meal1");
+    const fi = sent.find((s) => s.method === "POST" && s.u.endsWith("log-food-macros"));
+    assert.equal(fi.body.macro_log, "m1");
+    assert.match(fi.body.image, /^https:\/\//); // the endpoint rejects a non-URI image
+    assert.deepEqual(fi.body.nutrition, { type: "gram", calories: 300, protein: 10, carbs: 0, fat: 0 });
+
+    await c.deleteFood("f1", { mealId: "meal1" });
+    assert.match(sent.find((s) => s.method === "DELETE").u, /log-food-macros\/delete\/f1$/);
+    assert.ok(sent.some((s) => s.u.endsWith("macro/remove-meal") && s.body.mealId === "meal1"));
+
+    // A failed item must not leave a phantom shell meal behind.
+    const bad = globalThis.fetch;
+    globalThis.fetch = async (url, init = {}) =>
+      String(url).endsWith("log-food-macros") && init.method === "POST"
+        ? new Response("nope", { status: 400 })
+        : bad(url, init);
+    await assert.rejects(c.logFood({ name: "X", calories: 1 }), /log-food-macros/);
+    assert.ok(sent.some((s) => s.u.endsWith("macro/remove-meal") && s.body.mealId === "meal1"), "rollback removes the shell");
+    globalThis.fetch = bad;
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 console.log("ok");

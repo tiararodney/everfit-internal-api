@@ -37,7 +37,7 @@ const METRIC_FLAGS = {
   power: "power",
   reps: "reps",
 };
-const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", "app", "client", "type", ...Object.keys(METRIC_FLAGS)]);
+const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", "app", "client", "type", "setting", "meal", "image", ...Object.keys(METRIC_FLAGS)]);
 const opts = {};
 const args = [];
 for (let i = 0; i < rest.length; i++) {
@@ -234,6 +234,73 @@ try {
     case "workout-rate": {
       if (!args[0] || !args[1]) throw new Error("usage: workout-rate <assignment_id> <1-5>");
       out(await everfit.rateWorkout(args[0], Number(args[1])));
+      break;
+    }
+    case "macro-goal": {
+      out(await everfit.getMacroGoals({ client: opts.client, type: opts.type }));
+      break;
+    }
+    case "macro-goal-set": {
+      if (opts.protein == null || opts.carbs == null || opts.fat == null)
+        throw new Error("usage: macro-goal-set --protein <g> --carbs <g> --fat <g> [--calories N] [--type training_day|rest_day] [--setting ...] [--client <id>]");
+      out(
+        await everfit.setMacroGoal({
+          protein: Number(opts.protein),
+          carbs: Number(opts.carbs),
+          fat: Number(opts.fat),
+          calories: opts.calories != null ? Number(opts.calories) : undefined,
+          type: opts.type,
+          setting: opts.setting,
+          client: opts.client,
+        }),
+      );
+      break;
+    }
+    case "food-search": {
+      if (!args[0]) throw new Error("usage: food-search <query>");
+      out(await everfit.searchFoods({ q: args.join(" ") }));
+      break;
+    }
+    case "food-journal": {
+      out(await everfit.listFoods({ search: args[0], saved: flags.has("--saved") || undefined }));
+      break;
+    }
+    case "food-log": {
+      if (!args[0] || opts.calories == null) throw new Error("usage: food-log <name> --calories N [--protein G --carbs G --fat G] [--servings N] [--category ...] [--day ...] [--image <uri>] [--client <id>]");
+      out(
+        await everfit.logFood({
+          name: args.join(" "),
+          calories: Number(opts.calories),
+          protein: opts.protein != null ? Number(opts.protein) : 0,
+          carbs: opts.carbs != null ? Number(opts.carbs) : 0,
+          fat: opts.fat != null ? Number(opts.fat) : 0,
+          servings: opts.servings != null ? Number(opts.servings) : 1,
+          image: opts.image,
+          category: opts.category,
+          day: opts.day,
+          time: opts.time,
+          client: opts.client,
+        }),
+      );
+      break;
+    }
+    case "food-delete": {
+      if (!args[0]) throw new Error("usage: food-delete <food_id> [--meal <meal_id>]  (undo for food-log)");
+      out(await everfit.deleteFood(args[0], { mealId: opts.meal }));
+      break;
+    }
+    case "food-save":
+    case "food-unsave": {
+      if (!args[0]) throw new Error(`usage: ${cmd} <food_id>`);
+      out(await everfit.setFoodSaved(args[0], cmd === "food-save"));
+      break;
+    }
+    case "meal-plans": {
+      out(await everfit.listMealPlans());
+      break;
+    }
+    case "habits": {
+      out(await everfit.listHabits());
       break;
     }
     case "profile":
@@ -501,6 +568,12 @@ try {
           "      logs the workout as prescribed; undo with: workout-reset <id>\n" +
           "  workout-move <id> <date> | workout-copy <id> --date <d> [--client <id>]\n" +
           "  workout-cancel <id> | workout-highfive <id> | workout-rate <id> <1-5>\n" +
+          "  macro-goal [--type ...] [--client <id>]   macro goals (training/rest day)\n" +
+          "  macro-goal-set --protein 150 --carbs 200 --fat 60 [--type ...] [--client <id>]\n" +
+          "  food-search <query> | food-journal [search] [--saved]\n" +
+          "  food-log <name> --calories N [--protein G --carbs G --fat G] [--servings N]\n" +
+          "  food-delete <food_id> [--meal <id>] | food-save <id> | food-unsave <id>\n" +
+          "  meal-plans | habits\n" +
           "  activities [search]                       list activity types you can log\n" +
           "  log <activity> --duration <min> [--start <time>] [--end <time>]\n" +
           "      [--distance 7.22km] [--hr 126] [--calories 500] [--elevation 40m]\n" +

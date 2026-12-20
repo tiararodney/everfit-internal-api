@@ -773,6 +773,145 @@ export function createClient({ email, password, timezone, token, clientId, baseU
       return { assignment_id: assignmentId, rating };
     },
 
+    // ---- macro goals and the food journal ----
+
+    /** Macro goals by day type — GET macro/get-macro-goal. */
+    async getMacroGoals({ client, type } = {}) {
+      const res = await get("macro/get-macro-goal", { client, type });
+      return (res.data ?? []).map((g) => ({
+        type: g.type, // 'training_day' | 'rest_day'
+        setting: g.setting, // 'all_macro' | 'protein_calories' | 'calories_only'
+        goal: g.value
+          ? { calories: g.value.calories, protein: g.value.protein, carbs: g.value.carbs, fat: g.value.fat }
+          : null,
+        updated_at: isoTime(g.updatedAt),
+      }));
+    },
+
+    /**
+     * Set the macro goal for a day type — POST macro/set-macro-goal. THIS WRITES: the goal the
+     * day view measures against (usually the coach's to set). The wire body is {client, type,
+     * macro: {type: 'gram', ...}, setting} — MacroSetGoalRequest from the coach app — and the
+     * server RECOMPUTES calories from the macros (protein*4 + carbs*4 + fat*9); the passed
+     * calories is only a starting point. The undo restores the previous goal (values in the
+     * output). Round-trip verified 2026-12-20.
+     *
+     * @param {object} a
+     * @param {number} a.protein  grams
+     * @param {number} a.carbs    grams
+     * @param {number} a.fat      grams
+     * @param {number} [a.calories]  advisory — recomputed server-side
+     * @param {string} [a.type]    'training_day' (default) | 'rest_day'
+     * @param {string} [a.setting] 'all_macro' (default) | 'protein_calories' | 'calories_only'
+     * @param {string} [a.client]  trainer accounts: whose goal
+     */
+    async setMacroGoal({ protein, carbs, fat, calories, type = "training_day", setting = "all_macro", client } = {}) {
+      if (protein == null || carbs == null || fat == null) throw new Error("setMacroGoal needs protein, carbs and fat in grams");
+      const [prev] = (await this.getMacroGoals({ client, type })).filter((g) => g.type === type);
+      const res = await send("POST", "macro/set-macro-goal", {
+        ...(client ? { client } : {}),
+        type,
+        macro: { type: "gram", calories: calories ?? 0, protein, carbs, fat },
+        setting,
+      });
+      const d = res.data ?? res;
+      return {
+        type,
+        setting,
+        goal: d.value ? { calories: d.value.calories, protein: d.value.protein, carbs: d.value.carbs, fat: d.value.fat } : { calories: calories ?? 0, protein, carbs, fat },
+        previous: prev?.goal ?? null,
+        undo: prev?.goal
+          ? `everfit macro-goal-set --type ${type} --setting ${prev.setting} --protein ${prev.goal.protein} --carbs ${prev.goal.carbs} --fat ${prev.goal.fat}${client ? ` --client ${client}` : ""}`
+          : null,
+      };
+    },
+
+    /** Search the food database — GET nutrition-ai/food/search. Entries are returned raw. */
+    async searchFoods({ q, page = 1, perPage = 20 } = {}) {
+      const res = await get("nutrition-ai/food/search", { text_search: q, page, per_page: perPage });
+      return res.data ?? res;
+    },
+
+    /** My logged-food journal — GET log-food-macros/list. Entries are returned raw. */
+    async listFoods({ page = 1, perPage = 20, search, saved } = {}) {
+      const res = await get("log-food-macros/list", { page, per_page: perPage, text_search: search, is_saved: saved });
+      return res.data ?? [];
+    },
+
+    /**
+     * Log a food item to the journal — the app's food-diary flow, a two-step: logMeal creates the
+     * macro shell, POST log-food-macros attaches the food to it (its `image` field demands a URI
+     * — the app sends a photo URL; a placeholder stands in when there is none). THIS WRITES.
+     * Undo with deleteFood — the returned `undo` removes the food AND its shell meal.
+     *
+     * @param {object} a
+     * @param {string} a.name
+     * @param {number} a.calories
+     * @param {number} [a.protein] [a.carbs] [a.fat]  grams
+     * @param {number} [a.servings]  default 1
+     * @param {string} [a.image]     a URI (photo); defaults to a placeholder
+     * @param {string} [a.category]  meal category: breakfast|lunch|dinner|snack|none
+     * @param {string} [a.day] [a.time]
+     * @param {string} [a.client]    trainer accounts: whose journal
+     */
+    async logFood({ name, calories, protein = 0, carbs = 0, fat = 0, servings = 1, image, category, day, time, client } = {}) {
+      if (!name) throw new Error("logFood needs a food name");
+      if (calories == null) throw new Error("logFood needs calories");
+      const meal = await this.logMeal({ name, calories, protein, carbs, fat, category, day, time, client });
+      try {
+        const res = await send("POST", "log-food-macros", {
+          macro_log: meal.macro_id,
+          name_food: name,
+          image: image ?? "https://example.com/everfit-no-image.png",
+          ...(category ? { type: category } : {}),
+          date: new Date().toISOString(),
+          number_of_servings: servings,
+          nutrition: { type: "gram", calories, protein, carbs, fat },
+        });
+        const f = res.data ?? res;
+        return {
+          food_id: f._id,
+          meal_id: meal.meal_id,
+          name,
+          undo: `everfit food-delete ${f._id} --meal ${meal.meal_id}`,
+        };
+      } catch (e) {
+        // The shell would linger as a phantom meal — roll it back before failing.
+        await this.removeMeal(meal.meal_id).catch(() => {});
+        throw e;
+      }
+    },
+
+    /**
+     * Delete a journal food entry — the undo for logFood. Pass the mealId from logFood to also
+     * remove the macro shell meal it rode in on.
+     */
+    async deleteFood(foodId, { mealId } = {}) {
+      if (!foodId) throw new Error("deleteFood needs a food id");
+      await send("DELETE", `log-food-macros/delete/${foodId}`);
+      if (mealId) await this.removeMeal(mealId);
+      return { food_id: foodId, removed: true };
+    },
+
+    /** Save/unsave a journal entry as a reusable food — PATCH log-food-macros/{id}/saved. */
+    async setFoodSaved(foodId, saved = true) {
+      if (!foodId) throw new Error("setFoodSaved needs a food id");
+      await send("PATCH", `log-food-macros/${foodId}/saved`, { is_saved: Boolean(saved) });
+      return { food_id: foodId, saved: Boolean(saved) };
+    },
+
+    /** Meal plans assigned to me — GET meal-plans. Feature-gated: answers a permission error unless my coach enabled Meal Plans. */
+    async listMealPlans() {
+      const res = await get("meal-plans");
+      return res.data ?? res;
+    },
+
+    /** My habits today — GET habits/client-today. */
+    async listHabits() {
+      const res = await get("habits/client-today");
+      return res.data ?? [];
+    },
+
     /**
      * Body metrics this account can log (weight, steps, body_fat, plus any the coach added),
      * each with the units it accepts. Same role list_activity_types plays for cardio.
@@ -871,7 +1010,7 @@ export function createClient({ email, password, timezone, token, clientId, baseU
      * @param {number} [a.fat]
      * @param {string} [a.unit]      "gram" (default) or "percent"
      */
-    async logMeal({ name, category, day, time, calories, protein = 0, carbs = 0, fat = 0, unit = "gram" }) {
+    async logMeal({ name, category, day, time, calories, protein = 0, carbs = 0, fat = 0, unit = "gram", client } = {}) {
       if (calories == null || !Number.isFinite(Number(calories))) throw new Error("logMeal needs calories");
       const key = String(category ?? "").toLowerCase();
       if (key && !MEAL_CATEGORIES.includes(key))
@@ -881,6 +1020,7 @@ export function createClient({ email, password, timezone, token, clientId, baseU
       const d = mdy(day);
       const created = (
         await send("POST", "macro/add-meal", {
+          ...(client ? { client } : {}), // verified safe alongside the minimal body (2026-12-20)
           day: d,
           macro: {
             type: unit === "percent" ? "percent" : "gram",
@@ -895,7 +1035,7 @@ export function createClient({ email, password, timezone, token, clientId, baseU
         })
       ).data ?? {};
       // The listed meal has its own id (what removeMeal takes), joined via the macro doc id.
-      const listed = (await this.getMacroDay(d)).meals.find((m) => m.macro_id === created.value) ?? null;
+      const listed = (await this.getMacroDay(d, { client })).meals.find((m) => m.macro_id === created.value) ?? null;
       return {
         meal_id: listed?.meal_id ?? null,
         macro_id: created.value ?? null,
@@ -909,11 +1049,11 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     },
 
     /** Delete a logged meal. Takes the meal_id from getMacroDay() or logMeal(). */
-    async removeMeal(mealId) {
+    async removeMeal(mealId, { client } = {}) {
       if (!mealId) throw new Error("removeMeal needs the meal_id from getMacroDay/logMeal");
       const { clientId: id } = await login();
       if (!id) throw new Error("could not determine clientId — pass clientId or use email/password");
-      await send("POST", "macro/remove-meal", { client: id, mealId });
+      await send("POST", "macro/remove-meal", { client: client ?? id, mealId });
       return { removed: mealId };
     },
 
