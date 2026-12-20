@@ -250,6 +250,30 @@ everfit chat-compose "see you monday" [--room <id>] [--partner <id>] [--reply <k
 - Chat history lives in Firebase, not in the Everfit REST API — `chat-messages` therefore needs a
   runtime with a global `WebSocket` (Node ≥ 22, browsers, React Native).
 
+### The coaching side (trainer accounts)
+
+Coaches log in with the coach app's identity (the client app's login refuses trainer accounts):
+
+```bash
+EVERFIT_PROFILE=coach node src/cli.mjs login --app android-coach --save-password
+```
+
+Then the same binary drives the roster — every command reads whichever profile `EVERFIT_PROFILE`
+selects:
+
+```bash
+everfit coach-clients [search] [--archived]  # the roster, with last-engaged times
+everfit coach-client <client_id>             # profile, compliance (tracked vs assigned), toggles
+everfit coach-sessions <client_id> [start] [end]   # their assigned workouts
+everfit coach-workout <assignment_id> [--raw]      # one of their workouts in full
+```
+
+- `coach-client`'s compliance block is the "are they keeping up" glance: assigned vs. tracked
+  workouts for the last 7/14 days and per week.
+- Everything client-side works from the coach's seat too: the training/metric/macro reads take a
+  `client` parameter (that is all the app does differently), so `coach-sessions` is the same
+  shaping as `sessions`.
+
 - `--duration` is minutes. With no `--start`, the session is assumed to have just ended.
 - Metric flags: `--distance --hr --calories --elevation --cadence --power --reps`. A bare number
   uses the field's default unit (**miles** for distance), so pass `7.22km` if you mean km.
@@ -288,6 +312,9 @@ speaks stdio when run as a script, so importing it is side-effect free.
 ```
 src/server.mjs   MCP server (package entry point, `everfit-mcp` bin)
 src/client.mjs   Everfit API client, no deps, no Node built-ins
+src/coach.mjs    coach-side (trainer) methods, composed into the client
+src/firebase.mjs chat message history (Firebase Realtime Database wire protocol)
+src/apps.json    app identities + versions Everfit's login gate checks
 src/store.mjs    session file handling (Node-only, kept out of the client)
 src/cli.mjs      `everfit` bin: login/whoami/logout and direct endpoint access
 test/index.mjs   npm test

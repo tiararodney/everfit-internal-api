@@ -323,6 +323,29 @@ try {
       );
       break;
     }
+    case "coach-clients": {
+      out(await everfit.listClients({ q: args[0], archived: flags.has("--archived") }));
+      break;
+    }
+    case "coach-client": {
+      if (!args[0]) throw new Error("usage: coach-client <client_id>  (ids from coach-clients)");
+      out({
+        profile: await everfit.getClientProfile(args[0]),
+        compliance: await everfit.getClientCompliance(args[0]),
+        features: await everfit.getClientFeatures(args[0]),
+      });
+      break;
+    }
+    case "coach-sessions": {
+      if (!args[0]) throw new Error("usage: coach-sessions <client_id> [start] [end]");
+      out(await everfit.listTrainingSessions({ client: args[0], start_date: args[1], end_date: args[2] }));
+      break;
+    }
+    case "coach-workout": {
+      if (!args[0]) throw new Error("usage: coach-workout <assignment_id>");
+      out(await everfit.getTrainingSession(args[0], { raw: flags.has("--raw") }));
+      break;
+    }
     case "get": {
       if (!args[0]) throw new Error("usage: get <path> [k=v ...]");
       const params = Object.fromEntries(args.slice(1).map((p) => p.split(/=(.*)/s).slice(0, 2)));
@@ -355,6 +378,10 @@ try {
           "  chat-messages [room_id] [--limit 20] [--before <message_key>]\n" +
           "  chat-compose <message> [--room <id>] [--partner <id>] [--reply <key>]\n" +
           "      prepares the send request and stops there — nothing is sent\n" +
+          "  coach-clients [search] [--archived]      my client roster (trainer accounts)\n" +
+          "  coach-client <client_id>                 profile, compliance and feature toggles\n" +
+          "  coach-sessions <client_id> [start] [end] their assigned workouts\n" +
+          "  coach-workout <assignment_id> [--raw]    one of their workouts in full\n" +
           "  get <path> [k=v ...]                      any endpoint",
       );
       process.exit(1);

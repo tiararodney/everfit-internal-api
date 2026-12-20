@@ -191,3 +191,17 @@ action, so the traffic does not show them.
   Messages are keyed by Firebase push ids (the `message_id` in a room's `last_message`) and carry
   `{content, sender, sender_info, timestamp, room_id, ...}` — `content` on the wire, `message` in
   the send body. `src/firebase.mjs` implements all of the above.
+- Coach side (trainer accounts): one API, role-gated — trainer endpoints answer `403 Only trainer
+  is authorized to this action` to client tokens, and the reverse holds for client-only writes.
+  The client app's `auth/login/` refuses trainer accounts outright ("download our dedicated app
+  for trainers"); the coach app (com.everfit.coach 2.94.1) authenticates at `POST v3/auth/login`
+  with `x-app-type: android-coach`, `agent: android` and a full interceptor header set. The
+  infamous `14_109 "Please update the app"` is NOT about the version: it is what the gate says
+  when `x-device-token` is missing from the login — with it, the real `2.94.1 (10976)` passes
+  (verified live 2026-12-20). Identities/versions live in `src/apps.json`. The coach read surface:
+  `trainer/v2/clients_mobile_list` (roster), `client_management/simple_client_profile`,
+  `trainer/client_info/feature_preferences`, and `workout/v2/assignment/dashboard/mobile`
+  (assigned-vs-tracked compliance). Training, body-metric and macro endpoints are shared with the
+  client side and simply take a `client`/`clientId` parameter — the request models for writes
+  (`assignment/add`, `workout/assign`, `trainer/invite`) are in the decompile's
+  `com/everfit/coach_data/request/` when we get to them.

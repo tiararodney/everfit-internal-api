@@ -1,6 +1,7 @@
 // Pure Everfit API client — no MCP. Reverse-engineered from iOS app traffic (v3.99.1).
 // Usable standalone: import { createClient } from "./client.mjs"
 import APPS from "./apps.json" with { type: "json" };
+import { createCoachApi } from "./coach.mjs";
 import { rtdbGet, signInWithCustomToken, wireQuery } from "./firebase.mjs";
 // No `process` on Hermes/browsers/Workers — read env defensively so this file loads anywhere.
 const env = typeof process === "undefined" ? {} : (process.env ?? {});
@@ -433,12 +434,15 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     },
     app,
 
-    /** Raw day-by-day payload, including rest days with no assignments. */
-    async assignmentsRaw({ start_date, end_date, includeVideoWorkouts = false } = {}) {
+    /**
+     * Raw day-by-day payload, including rest days with no assignments.
+     * Trainer accounts pass `client` for the coach's view of a client's training.
+     */
+    async assignmentsRaw({ start_date, end_date, includeVideoWorkouts = false, client } = {}) {
       const { clientId: id } = await login();
       if (!id) throw new Error("could not determine clientId — pass clientId or use email/password");
       return get("workout/v2/assignments/mobile", {
-        client: id,
+        client: client ?? id,
         // Default window straddles today: upcoming assignments are as interesting as past ones,
         // and an end_date of today hides everything the coach has scheduled ahead.
         start_date: mdy(start_date, 7),
@@ -592,11 +596,12 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     /**
      * Body metrics this account can log (weight, steps, body_fat, plus any the coach added),
      * each with the units it accepts. Same role list_activity_types plays for cardio.
+     * Trainer accounts pass `client` for a client's catalog.
      */
-    async listBodyMetrics() {
+    async listBodyMetrics({ client } = {}) {
       const { clientId: id } = await login();
       if (!id) throw new Error("could not determine clientId — pass clientId or use email/password");
-      const res = await get("body-metric/get-full-list-client-body-metric", { clientId: id });
+      const res = await get("body-metric/get-full-list-client-body-metric", { clientId: client ?? id });
       return res.data ?? [];
     },
 
@@ -632,9 +637,9 @@ export function createClient({ email, password, timezone, token, clientId, baseU
      * One macro-tracking day: goal, consumed totals, and the logged meals with their ids.
      * `meal_id` is what removeMeal() takes. Accepts YYYY-MM-DD or MM-DD-YYYY; defaults today.
      */
-    async getMacroDay(day) {
+    async getMacroDay(day, { client } = {}) {
       const d = mdy(day);
-      const data = (await get("macro/get-macro-day-view", { day: d })).data ?? {};
+      const data = (await get("macro/get-macro-day-view", { day: d, client })).data ?? {};
       return {
         day: d,
         goal: data.goal?.value ?? null,
@@ -654,10 +659,10 @@ export function createClient({ email, password, timezone, token, clientId, baseU
      * Daily macro totals vs goals across a range (one record per day with logged meals).
      * Defaults to the last 7 days through today.
      */
-    async getMacroReport(startDay, endDay) {
+    async getMacroReport(startDay, endDay, { client } = {}) {
       const s = mdy(startDay, 7);
       const e = mdy(endDay, 0);
-      const data = (await get("macro/get-macro-report-by-time", { startDay: s, endDay: e })).data ?? {};
+      const data = (await get("macro/get-macro-report-by-time", { startDay: s, endDay: e, client })).data ?? {};
       return {
         start_day: s,
         end_day: e,
@@ -802,6 +807,10 @@ export function createClient({ email, password, timezone, token, clientId, baseU
       const { firebase_token, token, refresh_token, switch_platform_token, ...rest } = u.data ?? u;
       return rest;
     },
+
+    // Coach-side methods (trainer accounts only): listClients, getClientProfile,
+    // getClientCompliance, getClientFeatures, searchClients — see coach.mjs.
+    ...createCoachApi({ get }),
 
     /**
      * Chat conversations (the inbox the coach chat lives in) — GET v2/inbox/rooms.

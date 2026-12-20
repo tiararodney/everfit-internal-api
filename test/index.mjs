@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mdy, setStr, sections, statusName, createClient, decodeToken, bodyMetricEntry, summarizeChatRoom, summarizeChatMessage, identityHeaders } from "../src/client.mjs";
 import { wireQuery } from "../src/firebase.mjs";
+import { summarizeClient } from "../src/coach.mjs";
 import { clearSession, permissionWarning, readSession, sessionPath, storedClientOptions, writeSession } from "../src/store.mjs";
 
 assert.equal(mdy("2026-08-13"), "08-13-2026");
@@ -949,6 +950,70 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
   } finally {
     globalThis.fetch = realFetch;
     globalThis.WebSocket = realWS;
+  }
+}
+
+// --- coach side: roster summaries, and the shared endpoints read a client with `client` ---
+{
+  // summarizeClient trims the roster row to what a coach needs.
+  const s = summarizeClient({
+    _id: "c1",
+    first_name: "Kris",
+    last_name: "Wilson",
+    email: "k@demo",
+    timezone: "America/Los_Angeles",
+    client_type: "In-Person",
+    client_connection: 1,
+    is_archived: false,
+    last_engaged: 1797353379406,
+  });
+  assert.equal(s.client_id, "c1");
+  assert.equal(s.name, "Kris Wilson");
+  assert.equal(s.last_engaged, new Date(1797353379406).toISOString());
+  assert.equal(s.archived, false);
+
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    const data = u.includes("clients_mobile_list")
+      ? { data: [{ _id: "c1", first_name: "Kris", last_name: "Wilson", is_archived: false }], total: 1 }
+      : u.includes("dashboard/mobile")
+      ? { data: { last7Days: { total: 3, tracked: 1 } } }
+      : u.includes("feature_preferences")
+      ? { data: [{ type: "training", title: "Training", state: true }] }
+      : u.includes("simple_client_profile")
+      ? { data: { _id: "c1", first_name: "Kris", last_name: "Wilson", trainers: [{ trainer: "t1", active: true, updatedAt: 1 }] } }
+      : u.includes("assignments/mobile")
+      ? { day_data: [] }
+      : u.includes("get-full-list-client-body-metric")
+      ? { data: [] }
+      : { data: {} };
+    return new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const c = createClient({ token: jwt({ profileId: "t1", is_trainer: true, exp: inDays(10) }), clientId: "t1" });
+
+    const roster = await c.listClients({ q: "kris" });
+    assert.equal(roster.total, 1);
+    assert.equal(roster.clients[0].client_id, "c1");
+    assert.match(calls.at(-1), /trainer\/v2\/clients_mobile_list\?/);
+    assert.match(calls.at(-1), /search=kris/);
+
+    const profile = await c.getClientProfile("c1");
+    assert.equal(profile.trainers[0].id, "t1");
+    assert.deepEqual(await c.getClientCompliance("c1"), { last7Days: { total: 3, tracked: 1 } });
+    assert.equal((await c.getClientFeatures("c1"))[0].enabled, true);
+
+    // The shared client-side reads take a `client` override — same endpoints, the coach's seat.
+    await c.listTrainingSessions({ client: "c1" });
+    assert.match(calls.at(-1), /workout\/v2\/assignments\/mobile\?/);
+    assert.match(calls.at(-1), /client=c1/);
+    await c.listBodyMetrics({ client: "c1" });
+    assert.match(calls.at(-1), /clientId=c1/);
+  } finally {
+    globalThis.fetch = realFetch;
   }
 }
 
