@@ -1,22 +1,39 @@
 // Pure Everfit API client — no MCP. Reverse-engineered from iOS app traffic (v3.99.1).
 // Usable standalone: import { createClient } from "./client.mjs"
+import APPS from "./apps.json" with { type: "json" };
 import { rtdbGet, signInWithCustomToken, wireQuery } from "./firebase.mjs";
 // No `process` on Hermes/browsers/Workers — read env defensively so this file loads anywhere.
 const env = typeof process === "undefined" ? {} : (process.env ?? {});
 // Overridable: accounts on another backend shard set EVERFIT_API_BASE.
-const DEFAULT_BASE = env.EVERFIT_API_BASE ?? "https://api-prod4.everfit.io/api";
-// Mirrors the app's identity headers; the server refuses login from builds it considers outdated.
-const APP_VERSION = "3.99.1";
-const APP_BUILD = "2";
-const IOS_VERSION = "27.2";
-const UA = `everfit/${APP_VERSION} (io.everfit.appv2; build:${APP_BUILD}; iOS ${IOS_VERSION}.0) Alamofire/5.12.2`;
-const APP_HEADERS = {
-  "x-app-type": "ios-client",
-  "user-agent": UA,
-  agent: "ios",
-  "agent-app-build": `${APP_VERSION} (${APP_BUILD})`,
-  "agent-device-os": IOS_VERSION,
-};
+const DEFAULT_BASE = "https://api-prod4.everfit.io/api";
+
+/**
+ * The identity headers of one of Everfit's own apps (apps.json), which the server gates logins by:
+ * an unknown or outdated build is refused with "Please update the app" (14_109). Versions live in
+ * apps.json so bumping one is a data edit. `{placeholders}` in user-agent fill from the other
+ * fields. Importing apps.json needs a runtime that supports JSON modules (Node, browsers with
+ * import attributes, Metro, Workers).
+ */
+export function identityHeaders(app) {
+  const a = typeof app === "string" ? APPS[app] : app;
+  if (!a) throw new Error(`unknown app identity: ${app} — add it to src/apps.json`);
+  const fill = (s) => s?.replace(/\{([\w-]+)\}/g, (_, k) => a[k] ?? "");
+  return {
+    "x-app-type": a["x-app-type"],
+    "user-agent": fill(a["user-agent"]),
+    agent: a.agent,
+    ...(a["app-version"] ? { "agent-app-build": `${a["app-version"]} (${a["app-build"]})` } : {}),
+    ...(a["device-os"] ? { "agent-device-os": a["device-os"] } : {}),
+    ...(a["extra-headers"] ?? {}),
+  };
+}
+
+const uuid = () =>
+  globalThis.crypto?.randomUUID?.() ??
+  "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 3) | 8).toString(16);
+  });
 const systemTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -267,7 +284,10 @@ function summarizeErrorBody(status, body = "") {
  * @param {string} [opts.timezone] defaults to EVERFIT_TZ, else the system timezone
  * @param {string} [opts.token]    pre-existing x-access-token, skips login
  * @param {string} [opts.clientId] required alongside token for date-range queries
- * @param {string} [opts.baseUrl]  defaults to EVERFIT_API_BASE, else api-prod4
+ * @param {string} [opts.baseUrl]  defaults to EVERFIT_API_BASE, else the app identity's base-url
+ * @param {string} [opts.app]      app identity from src/apps.json, default "ios-client". Picks the
+ *        identity headers, the login endpoint and the default shard; "android-coach" is how a
+ *        trainer account authenticates (the client app's login refuses trainers).
  * @param {string} [opts.deviceId] defaults to EVERFIT_DEVICE_ID, else a random UUID; sent as x-device-token.
  *        Login is refused without one. An id the account hasn't trusted yet gets a 2FA challenge (code by
  *        email); once verified it stays trusted for months, so persist it.
@@ -276,24 +296,27 @@ function summarizeErrorBody(status, body = "") {
  * @param {(s: {token: string, clientId: string, expiresAt: number}) => void} [opts.onSession]
  *        called after every successful login, so a caller can persist the renewed token
  */
-export function createClient({ email, password, timezone, token, clientId, baseUrl, deviceId, getOtp, onSession } = {}) {
+export function createClient({ email, password, timezone, token, clientId, baseUrl, deviceId, getOtp, onSession, app = "ios-client" } = {}) {
   email ??= env.EVERFIT_EMAIL;
-  deviceId ??= env.EVERFIT_DEVICE_ID ?? globalThis.crypto?.randomUUID?.().toUpperCase();
+  deviceId ??= env.EVERFIT_DEVICE_ID ?? uuid().toUpperCase();
   password ??= env.EVERFIT_PASSWORD;
-  const BASE = (baseUrl ?? DEFAULT_BASE).replace(/\/$/, "");
+  const APP_HEADERS = identityHeaders(app); // throws on an unknown identity
+  const LOGIN_PATH = APPS[app]["login-path"] ?? "auth/login/";
+  const BASE = (baseUrl ?? env.EVERFIT_API_BASE ?? APPS[app]["base-url"] ?? DEFAULT_BASE).replace(/\/$/, "");
   const tz = timezone ?? env.EVERFIT_TZ ?? systemTz();
   const canLogin = Boolean(email && password);
   // Sessions are derived, never authoritative: a token is a cache of a login we can always redo.
   let session = token ? { token, ...decodeToken(token), clientId: clientId ?? decodeToken(token).clientId } : null;
   let pending = null;
 
-  const headers = (extra) => ({ ...APP_HEADERS, timezone: tz, ...extra });
+  // Every call carries the app identity, the timezone and a request id, as the apps' interceptors do.
+  const headers = (extra) => ({ ...APP_HEADERS, timezone: tz, "x-request-id": uuid(), ...extra });
   // Re-login this far before exp rather than waiting to be refused mid-request.
   const EXPIRY_SKEW_MS = 5 * 60_000;
   const isUsable = (s) => s?.token && (!s.expiresAt || s.expiresAt - EXPIRY_SKEW_MS > Date.now());
 
   async function postLogin() {
-    const r = await fetch(`${BASE}/auth/login/`, {
+    const r = await fetch(`${BASE}/${LOGIN_PATH}`, {
       method: "POST",
       headers: headers({
         "content-type": "application/x-www-form-urlencoded",
@@ -301,7 +324,7 @@ export function createClient({ email, password, timezone, token, clientId, baseU
       }),
       body: new URLSearchParams({ email, password }),
     });
-    if (!r.ok) throw new EverfitError(r.status, "auth/login", await r.text());
+    if (!r.ok) throw new EverfitError(r.status, LOGIN_PATH, await r.text());
     return r.json();
   }
 
@@ -403,6 +426,12 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     get session() {
       return session;
     },
+
+    /** The resolved API base and app identity this client talks to. */
+    get baseUrl() {
+      return BASE;
+    },
+    app,
 
     /** Raw day-by-day payload, including rest days with no assignments. */
     async assignmentsRaw({ start_date, end_date, includeVideoWorkouts = false } = {}) {

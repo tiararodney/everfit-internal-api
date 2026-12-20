@@ -5,11 +5,33 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, symlinkSync, unli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mdy, setStr, sections, statusName, createClient, decodeToken, bodyMetricEntry, summarizeChatRoom, summarizeChatMessage } from "../src/client.mjs";
+import { mdy, setStr, sections, statusName, createClient, decodeToken, bodyMetricEntry, summarizeChatRoom, summarizeChatMessage, identityHeaders } from "../src/client.mjs";
 import { wireQuery } from "../src/firebase.mjs";
 import { clearSession, permissionWarning, readSession, sessionPath, storedClientOptions, writeSession } from "../src/store.mjs";
 
 assert.equal(mdy("2026-08-13"), "08-13-2026");
+
+// --- app identities: versions live in apps.json; the server gates logins on them (14_109) ---
+{
+  // Byte-identical to what the iOS client has always sent — a change here is a behaviour change.
+  assert.deepEqual(identityHeaders("ios-client"), {
+    "x-app-type": "ios-client",
+    "user-agent": "everfit/3.99.1 (io.everfit.appv2; build:2; iOS 27.2.0) Alamofire/5.12.2",
+    agent: "ios",
+    "agent-app-build": "3.99.1 (2)",
+    "agent-device-os": "27.2",
+  });
+  // The coach app's identity is name (build) with its versionCode, as its BuildConfig declares.
+  assert.deepEqual(identityHeaders("android-coach"), {
+    "x-app-type": "android-coach",
+    "user-agent": "okhttp/4.12.0",
+    agent: "android",
+    "agent-app-build": "2.94.1 (10976)",
+    "agent-device-os": "35 (15)",
+    accept: "application/json",
+  });
+  assert.throws(() => identityHeaders("no-such-app"), /add it to src\/apps\.json/);
+}
 assert.equal(mdy("08-13-2026"), "08-13-2026"); // already API format, passed through
 // Negative offsets are future dates — the default end_date needs them to show upcoming workouts.
 {
@@ -385,6 +407,31 @@ await assert.rejects(
   try {
     const e = await createClient({ email: "e", password: "p" }).getActivity("nope").catch((err) => err);
     assert.match(e.message, /404 Log activity not found/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+// Each app identity logs in on its own endpoint and shard; the trainer gate is per identity.
+{
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), headers: init.headers, body: init.body?.toString() });
+    return new Response(JSON.stringify({ token: jwt({ profileId: "t1", is_trainer: true, exp: inDays(10) }), user: { _id: "t1" } }));
+  };
+  try {
+    await createClient({ email: "e", password: "p", deviceId: "DEV-1", app: "android-coach" }).login();
+    const coach = calls[0];
+    assert.match(coach.url, /api-prod3\.everfit\.io\/api\/v3\/auth\/login$/, "coach login goes to v3/auth/login on its shard");
+    assert.equal(coach.headers["x-app-type"], "android-coach");
+    assert.equal(coach.headers["x-device-token"], "DEV-1"); // login without a device id is refused
+    assert.ok(coach.headers["x-request-id"], "every call carries a request id");
+
+    calls.length = 0;
+    await createClient({ email: "e", password: "p", deviceId: "DEV-1" }).login();
+    assert.match(calls[0].url, /api-prod4\.everfit\.io\/api\/auth\/login\/$/, "default identity stays the iOS client");
+    assert.equal(calls[0].headers["x-app-type"], "ios-client");
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -99,7 +99,14 @@ never passes through the model.
 
 Using two accounts (say, your client login and a coach login)? Set `EVERFIT_PROFILE=coach` for the
 second one and the session lands in `session.coach.json` instead — both live side by side, each
-remembering the API shard its token belongs to.
+remembering the API shard its token belongs to. Trainer accounts cannot use the client app's
+login at all, so they authenticate with the coach app's identity instead:
+
+```bash
+EVERFIT_PROFILE=coach everfit login --app android-coach --save-password
+```
+
+The identities (and their app versions, which Everfit's login gate checks) live in `src/apps.json`.
 
 ### Or environment variables
 

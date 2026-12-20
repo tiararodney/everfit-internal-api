@@ -47,7 +47,9 @@ export function clearSession(path = sessionPath()) {
  * Credentials in precedence order: env wins (containers, CI), then the stored session.
  * The base URL follows the same rule — the session records the shard its token belongs to
  * (client accounts on api-prod4, coach accounts with the coach app's host), and
- * EVERFIT_API_BASE still overrides everything.
+ * EVERFIT_API_BASE still overrides everything. So does the app identity (`app`): a trainer
+ * account only authenticates as "android-coach", and renewals must present the same identity
+ * the session was created with.
  * Pass the result to createClient(). onSession persists a token the client renews on its own.
  */
 export function storedClientOptions(path = sessionPath()) {
@@ -59,6 +61,7 @@ export function storedClientOptions(path = sessionPath()) {
     clientId: process.env.EVERFIT_CLIENT_ID ?? s.clientId,
     deviceId: process.env.EVERFIT_DEVICE_ID ?? s.deviceId,
     baseUrl: process.env.EVERFIT_API_BASE ?? s.baseUrl,
+    app: process.env.EVERFIT_APP ?? s.app ?? "ios-client",
     onSession: (next) => {
       // Only rewrite what we already own; never create a session file from env-only config.
       if (!readSession(path)) return;

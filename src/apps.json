@@ -1,0 +1,32 @@
+{
+  "_readme": "App identities Everfit's servers gate logins by (x-app-type + agent + a version check that fails with 'Please update the app', error 14_109 — historically triggered by a missing x-device-token at login, not by the version itself). When Everfit ships new app versions, bump app-version/app-build here instead of editing code. {placeholders} in user-agent are filled from the other fields; extra-headers are merged as-is. Versions: iOS client 3.99.1 (from captured traffic), Everfit for Coach Android 2.94.1 = versionCode 10976 (latest on Play Store), Everfit for Coach iOS 2.90.0 (App Store). login-path is where that app authenticates; base-url is the shard its accounts live on. See HACKING.md.",
+  "ios-client": {
+    "x-app-type": "ios-client",
+    "agent": "ios",
+    "login-path": "auth/login/",
+    "base-url": "https://api-prod4.everfit.io/api",
+    "app-version": "3.99.1",
+    "app-build": "2",
+    "device-os": "27.2",
+    "user-agent": "everfit/{app-version} (io.everfit.appv2; build:{app-build}; iOS {device-os}.0) Alamofire/5.12.2"
+  },
+  "android-coach": {
+    "x-app-type": "android-coach",
+    "agent": "android",
+    "login-path": "v3/auth/login",
+    "base-url": "https://api-prod3.everfit.io/api",
+    "app-version": "2.94.1",
+    "app-build": "10976",
+    "device-os": "35 (15)",
+    "user-agent": "okhttp/4.12.0",
+    "extra-headers": { "accept": "application/json" }
+  },
+  "web-coach": {
+    "x-app-type": "web-coach",
+    "agent": "react",
+    "login-path": "auth/login_lite",
+    "base-url": "https://api-prod3.everfit.io/api",
+    "user-agent": "Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0",
+    "extra-headers": { "accept": "application/json" }
+  }
+}

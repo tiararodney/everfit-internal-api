@@ -35,7 +35,7 @@ const METRIC_FLAGS = {
   power: "power",
   reps: "reps",
 };
-const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", ...Object.keys(METRIC_FLAGS)]);
+const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", "app", ...Object.keys(METRIC_FLAGS)]);
 const opts = {};
 const args = [];
 for (let i = 0; i < rest.length; i++) {
@@ -103,18 +103,23 @@ try {
       // A stable device id is what Everfit trusts after 2FA, so reuse the stored one across logins.
       const deviceId = process.env.EVERFIT_DEVICE_ID ?? readSession()?.deviceId ?? crypto.randomUUID().toUpperCase();
       const getOtp = () => ask("Everfit emailed you a verification code: ");
-      const fresh = createClient({ email, password, deviceId, getOtp });
+      // --app picks an identity from src/apps.json: "android-coach" is how trainer accounts log in.
+      const app = opts.app ?? process.env.EVERFIT_APP ?? "ios-client";
+      const fresh = createClient({ email, password, deviceId, getOtp, app });
       const s = await fresh.login();
       // --save-password trades a secret at rest for a session that renews itself past 10 days.
       writeSession({
         email,
         deviceId,
+        app,
+        baseUrl: fresh.baseUrl,
         ...(flags.has("--save-password") ? { password } : {}),
         token: s.token,
         clientId: s.clientId,
         expiresAt: s.expiresAt,
       });
-      console.error(`Logged in as ${email}. Session saved to ${sessionPath()} (mode 600).`);
+      console.error(`Logged in as ${email} (app: ${app}, shard: ${fresh.baseUrl}).`);
+      console.error(`Session saved to ${sessionPath()} (mode 600).`);
       console.error(`Token expires ${iso(s.expiresAt)}.`);
       console.error(
         flags.has("--save-password")
@@ -138,6 +143,8 @@ try {
       const expiresAt = s.expiresAt ?? decodeToken(s.token ?? "").expiresAt;
       out({
         email: s.email,
+        app: s.app ?? "ios-client",
+        baseUrl: s.baseUrl,
         clientId: s.clientId ?? decodeToken(s.token ?? "").clientId,
         expiresAt: iso(expiresAt),
         expired: expiresAt ? expiresAt < Date.now() : null,
@@ -325,7 +332,7 @@ try {
     default:
       console.error(
         "commands:\n" +
-          "  login [--save-password] | whoami | logout\n" +
+          "  login [--save-password] [--app android-coach] | whoami | logout\n" +
           "  sessions [start] [end] | days [start] [end] | workout <id> [--raw] | profile\n" +
           "  activities [search]                       list activity types you can log\n" +
           "  log <activity> --duration <min> [--start <time>] [--end <time>]\n" +
