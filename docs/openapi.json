@@ -20,7 +20,7 @@
     "/auth/login/": {
       "post": {
         "summary": "Log in",
-        "description": "Form-encoded, not JSON. Returns a JWT (`token`) and the user record. A device id the account has not trusted yet yields `requires_2fa: true` plus a `two_fa_token` instead of a token; verify the emailed code at /auth/2fa/verify-otp, then repeat this call.",
+        "description": "Form-encoded, not JSON. Returns a JWT (`token`) and the user record. A device id the account has not trusted yet yields `requires_2fa: true` plus a `two_fa_token` instead of a token; verify the emailed code at /auth/2fa/verify-otp, then repeat this call. Trainer accounts are refused here ('download our dedicated app for trainers') — they authenticate at /v3/auth/login.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -1407,6 +1407,486 @@
         "responses": {
           "200": {
             "description": "empty"
+          }
+        }
+      }
+    },
+    "/v3/auth/login": {
+      "post": {
+        "summary": "Log in (coach app) — trainer accounts come here",
+        "description": "The client app's /auth/login/ refuses trainer accounts ('download our dedicated app for trainers'); the coach app (x-app-type: android-coach, agent: android) authenticates here instead, form-encoded like the client login. Send x-device-token — without it the gate answers 14_109 'Please update the app' REGARDLESS of the app version (verified 2026-12-20 with the real 2.94.1 (10976)). A device the account has not trusted gets requires_2fa + two_fa_token; verify at /auth/2fa/verify-otp and re-login. An account may hold both a trainer and a client profile: this returns the trainer profile, while /auth/login/ returns the client one. The response embeds live credentials (token, refresh_token, firebase_token, switch_platform_token) — never log it. Identities and versions live in src/apps.json.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{token, user, ...} or {requires_2fa, two_fa_token}"
+          }
+        }
+      }
+    },
+    "/unit/category/list": {
+      "get": {
+        "summary": "Unit categories and their unit documents",
+        "description": "The full unit documents that workout sets carry as weight.set_unit — the builder needs them complete: a partial set_unit like {title: 'kg'} makes workout/v2/assignment/add answer 500.",
+        "responses": {
+          "200": {
+            "description": "[{ name, unique_code, default_unit, units: [{_id, unique_code, title, name, ratio, ...}] }]"
+          }
+        }
+      }
+    },
+    "/trainer/v2/clients_mobile_list": {
+      "get": {
+        "summary": "Client roster (trainer accounts)",
+        "description": "The coach's client list. Client-only tokens get 403 'Only trainer is authorized to this action' — role gating is explicit both ways.",
+        "responses": {
+          "200": {
+            "description": "{data: [client], total} — client: {_id, first_name, last_name, email, timezone, client_type, client_connection, is_archived, last_engaged, ...}"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "name/email filter"
+          },
+          {
+            "name": "is_archived",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "list archived instead of active"
+          },
+          {
+            "name": "sorter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/trainer/searchClient": {
+      "get": {
+        "summary": "Search clients (trainer accounts)",
+        "description": "Full user profiles for past and present clients — much heavier payloads than the roster.",
+        "responses": {
+          "200": {
+            "description": "200 response"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client_management/simple_client_profile": {
+      "get": {
+        "summary": "One client's profile card (trainer accounts)",
+        "description": "Compact profile with the trainers[] relationship.",
+        "responses": {
+          "200": {
+            "description": "{data: {_id, first_name, last_name, avatar, timezone, client_connection, trainers: [{trainer, active, status, updatedAt}]}}"
+          }
+        },
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/trainer/client_info/feature_preferences": {
+      "get": {
+        "summary": "Per-client feature toggles (trainer accounts)",
+        "description": "Which features the client's app shows (training, workout comments, ...).",
+        "responses": {
+          "200": {
+            "description": "{data: [{type, title, description, state}]}"
+          }
+        },
+        "parameters": [
+          {
+            "name": "client",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "client id"
+          }
+        ]
+      }
+    },
+    "/workout/v2/assignment/dashboard/mobile": {
+      "get": {
+        "summary": "Training compliance (trainer accounts)",
+        "description": "Assigned-vs-tracked workout counts: the coach's 'are they keeping up' glance.",
+        "responses": {
+          "200": {
+            "description": "{data: {last7Days: {total, tracked}, last14Days: {...}, lastWeek: {...}, thisWeek: {...}, nextWeek: {total}}}"
+          }
+        },
+        "parameters": [
+          {
+            "name": "client",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "client id"
+          },
+          {
+            "name": "timezone",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/workout/v2/list_mobile": {
+      "get": {
+        "summary": "Workout library (trainer accounts)",
+        "description": "Workouts that can be assigned to clients.",
+        "responses": {
+          "200": {
+            "description": "200 response"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "title filter"
+          }
+        ]
+      }
+    },
+    "/workout/v2/assignment/detail/{aid}": {
+      "get": {
+        "summary": "One assignment in full (trainer accounts)",
+        "description": "Same payload family as /assignment/get-assignment, which also works across roles.",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "assignment with sections_target/sections_complete"
+          }
+        }
+      }
+    },
+    "/workout/v2/assign": {
+      "post": {
+        "summary": "Assign a library workout to a client (trainer accounts)",
+        "description": "Exactly {workout, client, date, timezone} (the app's AssignWorkoutRequest also carries a redundant day). Round-trip verified 2026-12-20: created, appeared on the client's calendar, deleted via the delete endpoint below.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "workout",
+                  "client",
+                  "date",
+                  "timezone"
+                ],
+                "properties": {
+                  "workout": {
+                    "type": "string"
+                  },
+                  "client": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "day": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the created assignment"
+          }
+        }
+      }
+    },
+    "/workout/v2/assignment/add": {
+      "post": {
+        "summary": "Compose a workout AND assign it (trainer accounts) — the workout builder",
+        "description": "AssignmentBuilderRequest. WIRE TRAPS (both silent/500, both round-trip verified 2026-12-20): (1) a superset without exercise_instance ({exercise: <id>, title}) is SILENTLY DROPPED — no error, the exercise comes back empty; (2) training_sets[].weight.set_unit must be the FULL unit document from /unit/category/list — a partial {title: 'kg'} makes this endpoint answer 500. The workout lives inside the assignment (workout_target): the delete endpoint removes the whole thing, and no library entry appears.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "client",
+                  "title",
+                  "sections_target"
+                ],
+                "properties": {
+                  "client": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "day": {
+                    "type": "string",
+                    "description": "MM-DD-YYYY"
+                  },
+                  "author": {
+                    "type": "string",
+                    "description": "the trainer's profile id"
+                  },
+                  "share": {
+                    "type": "integer"
+                  },
+                  "sections_target": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "description": "WorkoutBuilderSection: {title, type, format, note, round, time, exercises: [{supersets: [WorkoutBuilderSuperSet]}]}. WorkoutBuilderSuperSet: {exercise: <exercise id>, tempo, each_side, exercise_instance, alternatives, training_sets: [{weight: {value, set_unit}, reps: {value}, rpe: {value}, rest: {value}, duration: {value}, is_completed}]}"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the created assignment (workout_target carries the workout)"
+          }
+        }
+      }
+    },
+    "/workout/v2/assignment/{aid}/delete": {
+      "delete": {
+        "summary": "Delete an assignment (trainer accounts) — the undo for both assign endpoints",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
+    },
+    "/trainer/invite": {
+      "post": {
+        "summary": "Invite someone to be a client (trainer accounts)",
+        "description": "AddClientRequest: the wire key is client_info (despite the server error text naming 'clientInfo'). Field errors arrive in order: First Name Missing, then Email Invalid. send_mail: false creates the record without emailing. client_type takes roster values like 'Online'/'In-Person' — anything else answers 'Category Invalid'. Verified with a throwaway invitee 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "client_info"
+                ],
+                "properties": {
+                  "client_info": {
+                    "type": "object",
+                    "required": [
+                      "first_name",
+                      "last_name",
+                      "email"
+                    ],
+                    "properties": {
+                      "first_name": {
+                        "type": "string"
+                      },
+                      "last_name": {
+                        "type": "string"
+                      },
+                      "email": {
+                        "type": "string"
+                      },
+                      "client_type": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "send_mail": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the created client record (invitation_link included)"
+          }
+        }
+      }
+    },
+    "/v3/client-management/archive-clients": {
+      "post": {
+        "summary": "Archive clients (trainer accounts)",
+        "description": "{clients: [ids]}. Required before deleting an active client.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "clients"
+                ],
+                "properties": {
+                  "clients": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{success: true}"
+          }
+        }
+      }
+    },
+    "/trainer/client/delete": {
+      "post": {
+        "summary": "Delete clients (trainer accounts)",
+        "description": "{clients: [ids]} — a list field. Refuses an active client with 406 'Cannot delete active regular client': archive first (the app's own two-step). Verified round trip 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "clients"
+                ],
+                "properties": {
+                  "clients": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "'Delete clients successfully'"
           }
         }
       }
