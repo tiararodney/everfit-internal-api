@@ -402,6 +402,39 @@ src/cli.mjs      `everfit` bin: login/whoami/logout and direct endpoint access
 test/index.mjs   npm test
 ```
 
+## Known gaps
+
+What is deliberately *not* covered, kept here so it stays a choice rather than an accident.
+`docs/openapi.json` marks each endpoint as exercised or documented-only for the fine detail.
+
+**Broken or absent server-side (nothing to wrap):**
+
+- `export-pdf/export-workout` answers 500 on the live API regardless of inputs (2026-12-20).
+- Editing a logged workout via the coach's `assignment/coach-update-tracked-workout` silently
+  no-ops; the reliable edit is `workout-reset` + `workout-log` again (track refuses a second time).
+- Body-metric entries have **no delete** — a mistaken weight can only be removed in the app.
+- Chat message deletion is a soft delete (tombstone), and high-fives are add-once: neither has a
+  real undo, and the tools say so.
+- The chat *first-message* path (`inbox/v2/sendMessage`, which creates a room) is schema-verified
+  from the app's models but was never exercised live — the API refuses to message a client who
+  has not joined yet ("You cannot message this client type"), and every joined client already
+  had a room.
+
+**Deep surfaces, deliberately unwrapped:**
+
+- Autoflow (automations), forum, booking/scheduling, marketplace & payments, scan-meal and
+  recipes, notifications, media uploads (chat attachments), client groups/segments.
+- Smaller assignment chores not worth their own tools: reorder/move exercises, section-level
+  save-to-library, workout comments, achievement-seen marking, PDF-print settings, `.../start`
+  (session start — `workout-log` covers the result), `.../preview`.
+- Habit *completion* (only `habits/client-today` is wrapped; logging habit ticks is not).
+
+**Infra trivia not wired:**
+
+- `auth/refresh_token` (sessions renew by re-login instead), passkeys, 2FA resend,
+  `switch_platform_token`, and the chat room-state actions (`openChat`/`ping`/`markUnread`/
+  `archiveRoom` — reading deliberately marks nothing read).
+
 ## Development
 
 ```bash
