@@ -97,6 +97,10 @@ Without it only the token is stored, and you re-run `everfit login` when it expi
 Either way the secret sits in one `600` file you own rather than in an MCP client config, and it
 never passes through the model.
 
+Using two accounts (say, your client login and a coach login)? Set `EVERFIT_PROFILE=coach` for the
+second one and the session lands in `session.coach.json` instead — both live side by side, each
+remembering the API shard its token belongs to.
+
 ### Or environment variables
 
 Env always wins over the stored session, which is what you want for containers and CI.

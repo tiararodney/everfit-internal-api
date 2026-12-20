@@ -115,9 +115,11 @@ action, so the traffic does not show them.
    `macro/add-meal`: two bodies differ in one field, but one body creates a
    record without its meal entry...
 
-> NOTICE: On Termux, install *jadx* with `pkg install jadx openjdk-25`, and run it with
-  `env -u LD_PRELOAD`. The default OpenJDK 21 build aborts on Android with a
-  `ProtoLogNative` error...
+> NOTICE: On Termux, install *jadx* with `pkg install jadx openjdk-25`. Whether to run it under
+  `env -u LD_PRELOAD` depends on the Termux build: it works around a `ProtoLogNative` abort on
+  some devices, but on others it breaks the loader (`jadx` exits 126 with `Permission denied` on
+  `/usr/bin/dirname` etc.). If jadx fails with exit 126, run it plainly; if it aborts with
+  `ProtoLogNative`, unset `LD_PRELOAD`...
 
 ## Notes
 

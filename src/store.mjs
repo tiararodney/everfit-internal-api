@@ -4,11 +4,18 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } f
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** Honours EVERFIT_STATE_DIR, then XDG_CONFIG_HOME, else ~/.config/everfit. */
+/**
+ * Honours EVERFIT_STATE_DIR, then XDG_CONFIG_HOME, else ~/.config/everfit.
+ * EVERFIT_PROFILE picks a named session file (session.<profile>.json), so a client account and a
+ * coach account can be stored side by side — the coach API lives on another shard and needs its
+ * own token. `EVERFIT_PROFILE=default` is the plain session.json.
+ */
 export function sessionPath() {
-  if (process.env.EVERFIT_STATE_DIR) return join(process.env.EVERFIT_STATE_DIR, "session.json");
+  const profile = process.env.EVERFIT_PROFILE;
+  const file = profile && profile !== "default" ? `session.${profile}.json` : "session.json";
+  if (process.env.EVERFIT_STATE_DIR) return join(process.env.EVERFIT_STATE_DIR, file);
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-  return join(base, "everfit", "session.json");
+  return join(base, "everfit", file);
 }
 
 /** Returns null when there is nothing stored — a missing session is normal, not an error. */
@@ -38,6 +45,9 @@ export function clearSession(path = sessionPath()) {
 
 /**
  * Credentials in precedence order: env wins (containers, CI), then the stored session.
+ * The base URL follows the same rule — the session records the shard its token belongs to
+ * (client accounts on api-prod4, coach accounts with the coach app's host), and
+ * EVERFIT_API_BASE still overrides everything.
  * Pass the result to createClient(). onSession persists a token the client renews on its own.
  */
 export function storedClientOptions(path = sessionPath()) {
@@ -48,6 +58,7 @@ export function storedClientOptions(path = sessionPath()) {
     token: process.env.EVERFIT_TOKEN ?? s.token,
     clientId: process.env.EVERFIT_CLIENT_ID ?? s.clientId,
     deviceId: process.env.EVERFIT_DEVICE_ID ?? s.deviceId,
+    baseUrl: process.env.EVERFIT_API_BASE ?? s.baseUrl,
     onSession: (next) => {
       // Only rewrite what we already own; never create a session file from env-only config.
       if (!readSession(path)) return;

@@ -431,6 +431,34 @@ await assert.rejects(
   delete process.env.EVERFIT_STATE_DIR;
 }
 
+// --- named profiles: a client account and a coach account coexist, each with its own shard ---
+{
+  const dir = mkdtempSync(join(tmpdir(), "everfit-profile-"));
+  process.env.EVERFIT_STATE_DIR = dir;
+
+  // The default profile is plain session.json; EVERFIT_PROFILE selects a named one.
+  process.env.EVERFIT_PROFILE = "coach";
+  const coachPath = sessionPath();
+  assert.match(coachPath, /session\.coach\.json$/);
+  delete process.env.EVERFIT_PROFILE;
+  assert.match(sessionPath(), /session\.json$/);
+  assert.notEqual(sessionPath(), coachPath);
+
+  // The session records the shard its token belongs to; env still wins.
+  writeSession({ email: "c@x.com", token: "t", baseUrl: "https://app.everfit.io/api" }, coachPath);
+  assert.equal(storedClientOptions(coachPath).baseUrl, "https://app.everfit.io/api");
+  process.env.EVERFIT_API_BASE = "https://example.invalid/api";
+  assert.equal(storedClientOptions(coachPath).baseUrl, "https://example.invalid/api");
+  delete process.env.EVERFIT_API_BASE;
+
+  // Renewal must keep the shard next to the token — a renewed token on the wrong base is useless.
+  storedClientOptions(coachPath).onSession({ token: "t2", clientId: "x", expiresAt: 1 });
+  assert.equal(readSession(coachPath).baseUrl, "https://app.everfit.io/api");
+
+  rmSync(dir, { recursive: true, force: true });
+  delete process.env.EVERFIT_STATE_DIR;
+}
+
 // The interactive prompts only misbehave on a real tty — readline in terminal mode erases anything
 // written to the terminal behind its back, which silently swallowed the prompt twice. Needs a pty,
 // so this runs only where expect(1) exists.
