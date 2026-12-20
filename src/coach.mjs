@@ -296,5 +296,130 @@ export function createCoachApi({ get, send, login, mdy }) {
       await send("POST", "trainer/client/delete", { clients: [clientId] });
       return { client_id: clientId, removed: true };
     },
+
+    /**
+     * Create a workout in my library WITHOUT assigning it — POST workout/v2/add. THIS WRITES.
+     * Note the wire quirk: a library workout's tree is `sections` (assignments call theirs
+     * `sections_target`); both are the same builder shape addAssignment takes. Undo with
+     * deleteLibraryWorkout. Round-trip verified 2026-12-20.
+     */
+    async createWorkout({ title, description, sections = [] } = {}) {
+      if (!title) throw new Error("createWorkout needs a title");
+      if (!sections.length) throw new Error("createWorkout needs at least one section with exercises");
+      const cats = (await get("unit/category/list")).data ?? [];
+      const units = cats.flatMap((cat) => cat.units ?? []);
+      const res = await send("POST", "workout/v2/add", {
+        title,
+        description: description ?? "",
+        share: 0,
+        author: (await login()).clientId,
+        sections: sections.map((s) => builderSection(s, units)),
+      });
+      const w = res.data ?? res;
+      return {
+        workout_id: w._id,
+        title,
+        sections: sections.length,
+        undo: `everfit workout-delete-library ${w._id}`,
+      };
+    },
+
+    /** Delete a library workout — the undo for createWorkout (and for saveWorkoutToLibrary). */
+    async deleteLibraryWorkout(workoutId) {
+      if (!workoutId) throw new Error("deleteLibraryWorkout needs a workout id");
+      await send("DELETE", `workout/v2/delete/${workoutId}`);
+      return { workout_id: workoutId, removed: true };
+    },
+
+    /**
+     * Save an assignment's workout to my library — POST workout/v2/assignment/{id}/saveToLibrary
+     * ({is_logged: false} keeps the prescribed version; true saves what was actually logged).
+     * THIS WRITES: a new library workout appears. Undo with deleteLibraryWorkout. Round-trip
+     * verified 2026-12-20.
+     */
+    async saveWorkoutToLibrary(assignmentId, { isLogged = false } = {}) {
+      if (!assignmentId) throw new Error("saveWorkoutToLibrary needs an assignment id");
+      const res = await send("POST", `workout/v2/assignment/${assignmentId}/saveToLibrary`, { is_logged: Boolean(isLogged) });
+      const w = res.data ?? res;
+      return {
+        workout_id: w._id ?? null,
+        from_assignment: assignmentId,
+        saved_logged_version: Boolean(isLogged),
+        undo: w._id ? `everfit workout-delete-library ${w._id}` : "delete the saved copy from the library (it is in list_workouts)",
+      };
+    },
+
+    /**
+     * Set a per-client feature toggle (training, workout comments, ...) — PUT
+     * trainer/client_info/feature_preferences/update (form-encoded, like the app). THIS WRITES:
+     * it changes what the client's app shows them. The undo flips it back. Round-trip verified
+     * 2026-12-20.
+     */
+    async setClientFeature({ client, type, state } = {}) {
+      if (!client || !type) throw new Error("setClientFeature needs client and type — see getClientFeatures");
+      const prev = ((await get("trainer/client_info/feature_preferences", { client })).data ?? []).find((f) => f.type === type);
+      await send("PUT", "trainer/client_info/feature_preferences/update", new URLSearchParams({ client, type, state: String(Boolean(state)) }));
+      return {
+        client_id: client,
+        type,
+        state: Boolean(state),
+        previous: prev ? Boolean(prev.state) : null,
+        undo: prev ? `everfit client-feature ${client} ${type} ${prev.state ? "on" : "off"}` : null,
+      };
+    },
+
+    /**
+     * My note/goal about a client — GET trainer/client_info/detail?type=note|goal. The endpoint
+     * returns the content as a bare string.
+     */
+    async getClientNote({ client, type = "note" } = {}) {
+      if (!client) throw new Error("getClientNote needs a client id");
+      const res = await get("trainer/client_info/detail", { client, type });
+      return { client_id: client, type, content: res.data ?? null };
+    },
+
+    /**
+     * Write my note/goal about a client — POST trainer/client_info/add {client, type, content}.
+     * THIS WRITES (visible to me and any co-coaches, not the client). The app's own removal flow
+     * is the same endpoint with EMPTY content — that is the undo. Round-trip verified 2026-12-20.
+     */
+    async setClientNote({ client, type = "note", content } = {}) {
+      if (!client) throw new Error("setClientNote needs a client id");
+      if (content == null) throw new Error("setClientNote needs content (empty string clears the note)");
+      await send("POST", "trainer/client_info/add", { client, type, content });
+      return {
+        client_id: client,
+        type,
+        content,
+        undo: `everfit client-note-clear ${client} --type ${type}`,
+      };
+    },
+
+    /** Clear my note/goal about a client (the app sends empty content) — the undo for setClientNote. */
+    async clearClientNote({ client, type = "note" } = {}) {
+      if (!client) throw new Error("clearClientNote needs a client id");
+      await send("POST", "trainer/client_info/add", { client, type, content: "" });
+      return { client_id: client, type, content: null };
+    },
+
+    /**
+     * Re-send a client's invitation email — POST trainer/client/resend/{id}. THIS SENDS AN
+     * EMAIL to them. Round-trip verified 2026-12-20 against an undeliverable throwaway address.
+     */
+    async resendInvite(clientId, email) {
+      if (!clientId || !email) throw new Error("resendInvite needs the client id and their email");
+      const res = await send("POST", `trainer/client/resend/${clientId}`, { invite_to_connect: true, email });
+      return { client_id: clientId, email, sent: true, note: "this sends a real email to that address" };
+    },
+
+    /** My teammates (co-coaches on the workspace) — GET team/list_member. */
+    async listTeammates() {
+      const res = await get("team/list_member");
+      return (res.data ?? []).map((t) => ({
+        id: t._id,
+        name: t.full_name ?? `${t.first_name ?? ""} ${t.last_name ?? ""}`.trim(),
+        email: t.email ?? t.profile_email ?? null,
+      }));
+    },
   };
 }

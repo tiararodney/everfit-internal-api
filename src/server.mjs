@@ -823,6 +823,115 @@ server.registerTool(
   json(() => everfit.listHabits()),
 );
 
+server.registerTool(
+  "create_workout",
+  {
+    description:
+      "Create a workout in my library WITHOUT assigning it to anyone (trainer accounts). THIS " +
+      "WRITES — confirm the content with me first. Sections mirror get_training_session's " +
+      "prescribed shape. Returns the workout_id and an undo command.",
+    inputSchema: {
+      title: z.string(),
+      description: z.string().optional(),
+      sections: z.array(z.any()).describe("same shape as create_and_assign_workout's sections"),
+    },
+  },
+  json((a) => everfit.createWorkout({ title: a.title, description: a.description, sections: a.sections })),
+);
+
+server.registerTool(
+  "delete_library_workout",
+  {
+    description:
+      "Delete a workout from my library (trainer accounts). THIS WRITES AND IS DESTRUCTIVE — " +
+      "only as the undo for create_workout / save_workout_to_library (which return the exact " +
+      "workout_id), or when I explicitly ask.",
+    inputSchema: { workout_id: z.string() },
+  },
+  json((a) => everfit.deleteLibraryWorkout(a.workout_id)),
+);
+
+server.registerTool(
+  "save_workout_to_library",
+  {
+    description:
+      "Save one of my client's assigned workouts to my library for reuse (trainer accounts). " +
+      "THIS WRITES — a new library workout appears. Pass saved_logged_version to save what was " +
+      "actually logged instead of the prescribed plan. Returns the workout_id and an undo.",
+    inputSchema: {
+      assignment_id: z.string(),
+      saved_logged_version: z.boolean().optional().describe("default false — saves the prescribed version"),
+    },
+  },
+  json((a) => everfit.saveWorkoutToLibrary(a.assignment_id, { isLogged: a.saved_logged_version })),
+);
+
+server.registerTool(
+  "set_client_feature",
+  {
+    description:
+      "Toggle a feature for one of my clients (training, workout comments, ...) — it changes " +
+      "what their app shows. THIS WRITES — confirm with me first. Returns an undo that flips it " +
+      "back.",
+    inputSchema: {
+      client_id: z.string(),
+      type: z.string().describe("from get_client_overview's features list"),
+      state: z.boolean(),
+    },
+  },
+  json((a) => everfit.setClientFeature({ client: a.client_id, type: a.type, state: a.state })),
+);
+
+server.registerTool(
+  "get_client_note",
+  {
+    description: "My note or goal about a client (trainer accounts) — visible to coaches, not the client. Read-only.",
+    inputSchema: { client_id: z.string(), type: z.string().optional().describe("'note' (default) or 'goal'") },
+  },
+  json((a) => everfit.getClientNote({ client: a.client_id, type: a.type })),
+);
+
+server.registerTool(
+  "set_client_note",
+  {
+    description:
+      "Write my note or goal about a client (trainer accounts) — visible to coaches, not the " +
+      "client. THIS WRITES — confirm the content with me first. Returns an undo that clears it.",
+    inputSchema: {
+      client_id: z.string(),
+      content: z.string(),
+      type: z.string().optional().describe("'note' (default) or 'goal'"),
+    },
+  },
+  json((a) => everfit.setClientNote({ client: a.client_id, content: a.content, type: a.type })),
+);
+
+server.registerTool(
+  "clear_client_note",
+  {
+    description: "Clear my note/goal about a client (trainer accounts) — the undo for set_client_note.",
+    inputSchema: { client_id: z.string(), type: z.string().optional() },
+  },
+  json((a) => everfit.clearClientNote({ client: a.client_id, type: a.type })),
+);
+
+server.registerTool(
+  "resend_invite",
+  {
+    description:
+      "Re-send a client's invitation email (trainer accounts). THIS SENDS A REAL EMAIL to them — " +
+      "confirm the address with me first.",
+    inputSchema: { client_id: z.string(), email: z.string() },
+  },
+  json((a) => everfit.resendInvite(a.client_id, a.email)),
+);
+
+server.registerTool(
+  "list_teammates",
+  { description: "My co-coaches on this workspace (trainer accounts). Read-only.", inputSchema: {} },
+  json(() => everfit.listTeammates()),
+);
+
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(realpathSync(entry)).href) {

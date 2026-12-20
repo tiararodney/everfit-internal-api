@@ -432,13 +432,19 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     return r.json();
   }
 
-  /** JSON-body request (POST/PATCH/PUT/DELETE). Same 401-renew behaviour as get(). */
+  /** JSON-body request (POST/PATCH/PUT/DELETE). Same 401-renew behaviour as get().
+   * A URLSearchParams body goes form-encoded (some endpoints — the form-annotated Retrofit
+   * ones — accept nothing else). */
   async function send(method, path, body, retry = true) {
     const { token } = await login();
+    const form = body instanceof URLSearchParams;
     const r = await fetch(`${BASE}/${path.replace(/^\//, "")}`, {
       method,
-      headers: headers({ "x-access-token": token, "content-type": "application/json" }),
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: headers({
+        "x-access-token": token,
+        "content-type": form ? "application/x-www-form-urlencoded" : "application/json",
+      }),
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     });
     if (r.status === 401 && retry && canLogin) {
       session = null;

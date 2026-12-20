@@ -230,4 +230,11 @@ action, so the traffic does not show them.
   `POST workout/v2/assignment/{aid}/reset` is the undo (wipes the log back to `not_started`).
   Round-trip verified 2026-12-20. The client app also has `assignment/client-update-tracked-workout`
   (edit an existing log — `ClientEditAssignmentRequest`) and `workout/v2/assignment/preview`,
-  unwrapped.
+  unwrapped. Editing a log the reliable way is `reset` + re-`track`: track refuses a second time
+  with "Assignment already tracked", and the coach's edit endpoint silently no-ops unless the
+  logged tree with record ids is sent (observed 2026-12-20).
+- Wire naming traps, all verified live 2026-12-20: a library workout's tree is `sections` while
+  an assignment's is `sections_target` (same builder shape); `trainer/client_info/add` REMOVES a
+  note/goal when sent with empty `content` (the app's own deletion flow); the reaction API takes
+  snake_case `target_type: "chat_message"` while its validation error lists pretty names; and
+  `export-pdf/export-workout` 500s on the live API regardless of inputs.

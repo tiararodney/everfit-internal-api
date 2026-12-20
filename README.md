@@ -184,6 +184,14 @@ long-lived unattended install needs the password to keep working.
 | `save_food({food_id, saved?})` | **Writes.** Saves/un-saves a diary entry as a reusable food. |
 | `list_meal_plans()` | Meal plans assigned to me (feature-gated by the coach). |
 | `list_habits()` | My habits today. |
+| `create_workout({title, description?, sections})` | **Writes.** Creates a library workout without assigning it (trainer accounts). Returns the `workout_id` and an `undo`. |
+| `delete_library_workout(workout_id)` | **Writes, destructive.** Deletes a library workout — the undo for `create_workout`/`save_workout_to_library`. |
+| `save_workout_to_library({assignment_id, saved_logged_version?})` | **Writes.** Saves an assigned workout to my library for reuse. Returns the `workout_id` and an `undo`. |
+| `set_client_feature({client_id, type, state})` | **Writes.** Toggles a feature on a client's app. Returns an `undo`. |
+| `get_client_note({client_id, type?})` | My note or goal about a client (coaches only). |
+| `set_client_note({client_id, content, type?})` / `clear_client_note(...)` | **Writes.** Write/clear my note about a client. |
+| `resend_invite({client_id, email})` | **Sends a real email** — re-sends a client invitation. |
+| `list_teammates()` | My co-coaches on the workspace. |
 | `list_chat_rooms(search?, include_archived?)` | Chat conversations (the coach chat inbox) with names, unread counts and last messages. The 1:1 chat with your coach is the `direct` room. |
 | `read_chat_messages(room_id?, limit?, before?)` | Messages of a conversation, oldest first. Defaults to your coach chat. `before` (a message `key`) pages further back. |
 | `prepare_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends nothing.** Drafts a chat message: resolves the room and returns the exact request that would post it, then stops. |
@@ -205,7 +213,9 @@ long-lived unattended install needs the password to keep working.
 `reset_workout`, `move_workout`, `cancel_workout`, `copy_workout`,
 `high_five_workout`, `rate_workout`, `assign_workout`, `unassign_workout`,
 `create_and_assign_workout`, `invite_client`, `delete_client`, `edit_chat_message`,
-`delete_chat_message` and `react_to_message`
+`delete_chat_message`, `react_to_message`, `create_workout`, `delete_library_workout`,
+`save_workout_to_library`, `set_client_feature`, `set_client_note`, `clear_client_note` and
+`resend_invite`
 are the
 only tools that write. Their
 descriptions tell the model to confirm details
@@ -238,6 +248,10 @@ everfit food-search <query> | food-journal [search] [--saved]
 everfit food-log <name> --calories N [--protein G --carbs G --fat G] [--servings N]
 everfit food-delete <food_id> [--meal <id>] | food-save <id> | food-unsave <id>
 everfit meal-plans | habits
+everfit workout-new <spec.json> | workout-save-library <assignment_id> [--logged]
+everfit workout-delete-library <workout_id>
+everfit client-note <id> | client-note-set <id> <content> | client-note-clear <id>
+everfit client-feature <id> <type> on|off | client-resend-invite <id> <email> | teammates
 everfit workout <assignment_id> --raw  # untouched API payload
 everfit profile
 everfit get <path> [k=v ...]           # any endpoint, e.g. get habits/client-today

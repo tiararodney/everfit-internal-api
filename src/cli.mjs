@@ -545,6 +545,52 @@ try {
       out(await everfit.removeClient(args[0]));
       break;
     }
+    case "workout-new": {
+      // Same spec as assign-new, but creates a library workout without putting it on a calendar.
+      if (!args[0]) throw new Error("usage: workout-new <spec.json>  (spec = {title, sections}); undo: workout-delete-library");
+      const spec = JSON.parse(readFileSync(args[0], "utf8"));
+      out(await everfit.createWorkout({ title: spec.title, description: spec.description, sections: spec.sections }));
+      break;
+    }
+    case "workout-delete-library": {
+      if (!args[0]) throw new Error("usage: workout-delete-library <workout_id>  (undo for workout-new / workout-save-library)");
+      out(await everfit.deleteLibraryWorkout(args[0]));
+      break;
+    }
+    case "workout-save-library": {
+      if (!args[0]) throw new Error("usage: workout-save-library <assignment_id> [--logged]");
+      out(await everfit.saveWorkoutToLibrary(args[0], { isLogged: flags.has("--logged") }));
+      break;
+    }
+    case "client-note": {
+      if (!args[0]) throw new Error("usage: client-note <client_id> [--type note|goal]");
+      out(await everfit.getClientNote({ client: args[0], type: opts.type }));
+      break;
+    }
+    case "client-note-set": {
+      if (args.length < 2) throw new Error("usage: client-note-set <client_id> <content...> [--type note|goal]");
+      out(await everfit.setClientNote({ client: args[0], content: args.slice(1).join(" "), type: opts.type }));
+      break;
+    }
+    case "client-note-clear": {
+      if (!args[0]) throw new Error("usage: client-note-clear <client_id> [--type note|goal]  (undo for client-note-set)");
+      out(await everfit.clearClientNote({ client: args[0], type: opts.type }));
+      break;
+    }
+    case "client-feature": {
+      if (args.length < 3 || !/^(on|off)$/.test(args[2])) throw new Error("usage: client-feature <client_id> <type> on|off");
+      out(await everfit.setClientFeature({ client: args[0], type: args[1], state: args[2] === "on" }));
+      break;
+    }
+    case "client-resend-invite": {
+      if (args.length < 2) throw new Error("usage: client-resend-invite <client_id> <email>  (sends a real email)");
+      out(await everfit.resendInvite(args[0], args[1]));
+      break;
+    }
+    case "teammates": {
+      out(await everfit.listTeammates());
+      break;
+    }
     case "assign-new": {
       // The spec is a JSON file: {title, description?, sections: [...]} — the sections shape is
       // the same as `workout --raw` reads back, so a workout can be edited into a spec by hand.
@@ -626,6 +672,10 @@ try {
           "  delete-client <client_id>                 undo an invite\n" +
           "  assign-new <spec.json> --client <id> [--date ...] [--dry-run]\n" +
           "      compose a workout and assign it in one go; spec = {title, sections}\n" +
+          "  workout-new <spec.json>                 library workout only (no calendar)\n" +
+          "  workout-save-library <assignment_id> [--logged] | workout-delete-library <workout_id>\n" +
+          "  client-note <id> [--type ...] | client-note-set <id> <content> | client-note-clear <id>\n" +
+          "  client-feature <id> <type> on|off | client-resend-invite <id> <email> | teammates\n" +
           "  get <path> [k=v ...]                      any endpoint",
       );
       process.exit(1);

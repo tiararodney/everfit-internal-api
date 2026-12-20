@@ -1277,4 +1277,75 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
   }
 }
 
+// --- coach extras: library create/save, client notes and features, resend, teammates ---
+{
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    sent.push({
+      u,
+      method: init.method ?? "GET",
+      body: init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : init.body && JSON.parse(init.body),
+    });
+    const data = u.includes("unit/category/list")
+      ? { data: [] }
+      : u.endsWith("workout/v2/add")
+      ? { data: { _id: "w9", title: "WOD" } }
+      : u.includes("saveToLibrary")
+      ? { data: { _id: "w10" } }
+      : u.includes("feature_preferences")
+      ? { data: [{ type: "training", state: true }] }
+      : u.includes("client_info/detail")
+      ? { data: "my note" }
+      : u.includes("team/list_member")
+      ? { data: [{ _id: "t2", first_name: "Co", last_name: "Coach", email: "co@x" }] }
+      : { data: {} };
+    return new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const c = createClient({ token: jwt({ profileId: "t1", is_trainer: true, exp: inDays(10) }), clientId: "t1" });
+
+    // createWorkout stores the tree under `sections` (assignments call theirs sections_target).
+    const w = await c.createWorkout({ title: "WOD", sections: [{ title: "Main", exercises: [{ exercise: "ex1", sets: [{ reps: 5 }] }] }] });
+    assert.equal(w.undo, "everfit workout-delete-library w9");
+    const add = sent.find((s) => s.u.endsWith("workout/v2/add"));
+    assert.ok(Array.isArray(add.body.sections) && add.body.sections.length === 1);
+    assert.equal("sections_target" in add.body, false);
+    await c.deleteLibraryWorkout("w9");
+    assert.ok(sent.some((s) => s.method === "DELETE" && s.u.endsWith("workout/v2/delete/w9")));
+
+    // saveToLibrary carries is_logged (the app's two variants).
+    const saved = await c.saveWorkoutToLibrary("a1", { isLogged: true });
+    assert.equal(saved.workout_id, "w10");
+    assert.equal(saved.undo, "everfit workout-delete-library w10");
+    assert.deepEqual(sent.find((s) => s.u.includes("saveToLibrary")).body, { is_logged: true });
+
+    // Feature toggle is form-encoded (the PUT's Retrofit fields) and the undo flips it back.
+    const feat = await c.setClientFeature({ client: "c1", type: "training", state: false });
+    assert.equal(feat.undo, "everfit client-feature c1 training on");
+    const fu = sent.find((s) => s.u.includes("feature_preferences/update"));
+    assert.deepEqual(fu.body, { client: "c1", type: "training", state: "false" });
+
+    // Notes: the same endpoint writes and clears (empty content is the app's own removal flow).
+    const note = await c.setClientNote({ client: "c1", content: "my note" });
+    assert.equal(note.undo, "everfit client-note-clear c1 --type note");
+    assert.deepEqual(sent.find((s) => s.u.endsWith("client_info/add")).body, { client: "c1", type: "note", content: "my note" });
+    assert.equal((await c.getClientNote({ client: "c1" })).content, "my note");
+    await c.clearClientNote({ client: "c1" });
+    assert.equal(sent.filter((s) => s.u.endsWith("client_info/add")).at(-1).body.content, "");
+
+    // Resend sends a real email — the body is the app's {invite_to_connect, email}.
+    const rr = await c.resendInvite("c2", "api-smoke@example.com");
+    assert.equal(rr.sent, true);
+    assert.deepEqual(sent.find((s) => s.u.includes("client/resend/")).body, { invite_to_connect: true, email: "api-smoke@example.com" });
+
+    assert.equal((await c.listTeammates())[0].name, "Co Coach");
+    await assert.rejects(c.setClientNote({ client: "c1" }), /needs content/);
+    await assert.rejects(c.createWorkout({ title: "x" }), /at least one section/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 console.log("ok");

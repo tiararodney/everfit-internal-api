@@ -2357,6 +2357,340 @@
           }
         }
       }
+    },
+    "/workout/v2/add": {
+      "post": {
+        "summary": "Create a library workout (no assignment)",
+        "description": "WorkoutBuilderRequest — WIRE QUIRK: a library workout's tree is `sections` (assignments call theirs `sections_target`); same builder shape otherwise (see /workout/v2/assignment/add, including the exercise_instance and full-set_unit traps). Undo = DELETE workout/v2/delete/{id}. Verified 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "sections"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "author": {
+                    "type": "string"
+                  },
+                  "share": {
+                    "type": "integer"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the new library workout"
+          }
+        }
+      }
+    },
+    "/workout/v2/delete/{id}": {
+      "delete": {
+        "summary": "Delete a library workout",
+        "description": "The undo for /workout/v2/add and /workout/v2/assignment/{aid}/saveToLibrary. Verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
+    },
+    "/workout/v2/assignment/{aid}/saveToLibrary": {
+      "post": {
+        "summary": "Save an assignment's workout to the library",
+        "description": "{is_logged: false} saves the prescribed version, true saves what was actually logged. Verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "is_logged"
+                ],
+                "properties": {
+                  "is_logged": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the new library workout"
+          }
+        }
+      }
+    },
+    "/trainer/client_info/add": {
+      "post": {
+        "summary": "Write (or clear) a coach note/goal about a client",
+        "description": "{client, type: 'note'|'goal', content}. THE APP'S REMOVAL FLOW IS THE SAME ENDPOINT WITH EMPTY CONTENT. Verified round trip 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "client",
+                  "type",
+                  "content"
+                ],
+                "properties": {
+                  "client": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/trainer/client_info/detail": {
+      "get": {
+        "summary": "Read a coach note/goal about a client",
+        "description": "Returns the content as a bare JSON string. `type` values confirmed: 'note', 'goal' (others answer 'Type X is not supported').",
+        "parameters": [
+          {
+            "name": "client",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the content string"
+          }
+        }
+      }
+    },
+    "/trainer/client_info/feature_preferences/update": {
+      "put": {
+        "summary": "Toggle a per-client feature",
+        "description": "FORM-ENCODED (Retrofit @Field): {client, type, state}. Changes what the client's app shows. Verified round trip 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "client",
+                  "type",
+                  "state"
+                ],
+                "properties": {
+                  "client": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/trainer/client/resend/{id}": {
+      "post": {
+        "summary": "Re-send a client invitation email",
+        "description": "{invite_to_connect: true, email}. SENDS A REAL EMAIL. Verified against an undeliverable throwaway address 2026-12-20.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "invite_to_connect": {
+                    "type": "boolean"
+                  },
+                  "email": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{success: true}"
+          }
+        }
+      }
+    },
+    "/team/list_member": {
+      "get": {
+        "summary": "Workspace teammates (co-coaches)",
+        "responses": {
+          "200": {
+            "description": "{data: [member]}"
+          }
+        }
+      }
+    },
+    "/export-pdf/export-workout": {
+      "post": {
+        "summary": "Export a workout PDF — ANSWERS 500 ON THE LIVE API",
+        "description": "PrintWorkoutRequest {assignment, target_user_unit: <unit ObjectId — hex-validated>}. Exercised 2026-12-20: the endpoint 500s with a valid unit id ('Server error') — not wrapped by the client; revisit if Everfit fixes it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "assignment",
+                  "target_user_unit"
+                ],
+                "properties": {
+                  "assignment": {
+                    "type": "string"
+                  },
+                  "target_user_unit": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "500": {
+            "description": "Server error (observed 2026-12-20)"
+          }
+        }
+      }
+    },
+    "/assignment/coach-update-tracked-workout": {
+      "post": {
+        "summary": "Edit a client's logged workout (coach) — SILENT NO-OP OBSERVED",
+        "description": "EditAssignmentRequest {assignmentId, clientId, ...}. Exercised 2026-12-20: accepted but the edit did not apply (likely expects the logged sections_complete tree with record ids). To edit a log reliably: POST .../reset then re-POST .../track. Documented rather than wrapped.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "assignmentId": {
+                    "type": "string"
+                  },
+                  "clientId": {
+                    "type": "string"
+                  },
+                  "completed_note": {
+                    "type": "string"
+                  },
+                  "rating": {
+                    "type": "integer"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok (but observed not to apply)"
+          }
+        }
+      }
     }
   },
   "components": {
