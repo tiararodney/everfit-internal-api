@@ -153,7 +153,7 @@ long-lived unattended install needs the password to keep working.
 
 | Tool | Does |
 | --- | --- |
-| `list_training_sessions(start_date?, end_date?)` | Workouts in a date range (`YYYY-MM-DD`). Defaults to 7 days back through 14 days ahead, so past *and* upcoming sessions appear. Returns an `assignment_id` per workout. |
+| `list_training_sessions(start_date?, end_date?, client_id?)` | Workouts in a date range (`YYYY-MM-DD`). Defaults to 7 days back through 14 days ahead, so past *and* upcoming sessions appear. Returns an `assignment_id` per workout. Trainer accounts pass `client_id` for a client's sessions. |
 | `get_training_session(assignment_id)` | One workout: prescribed sections/exercises/sets plus what you logged. |
 | `get_profile()` | Your client profile (name, units, timezone, trainer). |
 | `list_activity_types(query?)` | Activity types available to `log_activity` (Run, Walk, Cycling, ...). |
@@ -171,9 +171,15 @@ long-lived unattended install needs the password to keep working.
 | `list_chat_rooms(search?, include_archived?)` | Chat conversations (the coach chat inbox) with names, unread counts and last messages. The 1:1 chat with your coach is the `direct` room. |
 | `read_chat_messages(room_id?, limit?, before?)` | Messages of a conversation, oldest first. Defaults to your coach chat. `before` (a message `key`) pages further back. |
 | `prepare_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends nothing.** Drafts a chat message: resolves the room and returns the exact request that would post it, then stops. |
+| `list_clients(search?, include_archived?)` | My client roster (trainer accounts). Each `client_id` feeds the `client_id` parameters elsewhere. |
+| `get_client_overview(client_id)` | One client at a glance (trainer accounts): profile, training compliance (assigned vs tracked), feature toggles. |
+| `list_workouts(search?)` | Workouts in my library that I can assign (trainer accounts). |
+| `assign_workout({workout_id, client_id, date?})` | **Writes.** Puts a workout on a client's calendar — they see it. Returns the new `assignment_id` and an `undo` command. |
+| `unassign_workout(assignment_id)` | **Writes.** Removes an assigned workout — the undo for `assign_workout`. |
 
-`log_activity`, `log_body_metric`, `log_meal`, `remove_meal`, `log_saved_meal`, `save_meal` and
-`unsave_meal` are the only tools that write. Their descriptions tell the model to confirm details
+`log_activity`, `log_body_metric`, `log_meal`, `remove_meal`, `log_saved_meal`, `save_meal`,
+`unsave_meal`, `assign_workout` and `unassign_workout` are the only tools that write. Their
+descriptions tell the model to confirm details
 first and not to invent numbers, but that is a prompt,
 not a guarantee — an agent can create real entries in your training log. Nothing an agent does is
 permanent: remove a mistaken activity with `everfit delete-activity <id>` and a mistaken meal with

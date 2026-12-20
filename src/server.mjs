@@ -50,9 +50,10 @@ server.registerTool(
     inputSchema: {
       start_date: z.string().optional().describe("YYYY-MM-DD, default 7 days ago"),
       end_date: z.string().optional().describe("YYYY-MM-DD, default 14 days ahead"),
+      client_id: z.string().optional().describe("trainer accounts: whose sessions (see list_clients); defaults to me"),
     },
   },
-  json((a) => everfit.listTrainingSessions(a)),
+  json((a) => everfit.listTrainingSessions({ start_date: a.start_date, end_date: a.end_date, client: a.client_id })),
 );
 
 server.registerTool(
@@ -142,11 +143,13 @@ server.registerTool(
       "Body metrics I can log with log_body_metric (weight, steps, body_fat, ...), each with the " +
       "units it accepts. My coach controls which exist, so this list is account-specific — check " +
       "it rather than assuming a metric is available.",
-    inputSchema: {},
+    inputSchema: {
+      client_id: z.string().optional().describe("trainer accounts: whose catalog (see list_clients); defaults to me"),
+    },
   },
-  json(() =>
+  json((a) =>
     everfit
-      .listBodyMetrics()
+      .listBodyMetrics({ client: a.client_id })
       .then((ms) =>
         ms.map((m) => ({
           metric: m.unique_code,
@@ -194,9 +197,12 @@ server.registerTool(
       "My macro-nutrition day: the goal my coach set, what I have consumed so far, and each " +
       "logged meal with its name, category, time and macros. Defaults to today. Meal ids from " +
       "here are what remove_meal takes.",
-    inputSchema: { day: z.string().optional().describe("YYYY-MM-DD, default today") },
+    inputSchema: {
+      day: z.string().optional().describe("YYYY-MM-DD, default today"),
+      client_id: z.string().optional().describe("trainer accounts: whose day (see list_clients); defaults to me"),
+    },
   },
-  json(({ day }) => everfit.getMacroDay(day)),
+  json(({ day, client_id }) => everfit.getMacroDay(day, { client: client_id })),
 );
 
 server.registerTool(
@@ -209,9 +215,10 @@ server.registerTool(
     inputSchema: {
       start_date: z.string().optional().describe("YYYY-MM-DD, default 7 days ago"),
       end_date: z.string().optional().describe("YYYY-MM-DD, default today"),
+      client_id: z.string().optional().describe("trainer accounts: whose report (see list_clients); defaults to me"),
     },
   },
-  json((a) => everfit.getMacroReport(a.start_date, a.end_date)),
+  json((a) => everfit.getMacroReport(a.start_date, a.end_date, { client: a.client_id })),
 );
 
 server.registerTool(
@@ -354,6 +361,76 @@ server.registerTool(
   json((a) =>
     everfit.composeChatMessage({ message: a.message, roomId: a.room_id, partnerId: a.partner_id, replyTo: a.reply_to }),
   ),
+);
+
+server.registerTool(
+  "list_clients",
+  {
+    description:
+      "My client roster (trainer accounts only — a client account gets a permission error). " +
+      "Each client has a client_id for the other tools' client_id parameter, and a last-engaged " +
+      "time. Read-only.",
+    inputSchema: {
+      search: z.string().optional().describe("filter by name or email"),
+      include_archived: z.boolean().optional().describe("default false"),
+    },
+  },
+  json((a) => everfit.listClients({ q: a.search, archived: a.include_archived })),
+);
+
+server.registerTool(
+  "get_client_overview",
+  {
+    description:
+      "One client at a glance (trainer accounts): their profile, training compliance — assigned " +
+      "vs actually tracked workouts for the last 7/14 days and per week, the 'are they keeping " +
+      "up' view — and their feature toggles. Read-only. For the workouts themselves use " +
+      "list_training_sessions with their client_id.",
+    inputSchema: { client_id: z.string().describe("from list_clients") },
+  },
+  json(async (a) => ({
+    profile: await everfit.getClientProfile(a.client_id),
+    compliance: await everfit.getClientCompliance(a.client_id),
+    features: await everfit.getClientFeatures(a.client_id),
+  })),
+);
+
+server.registerTool(
+  "list_workouts",
+  {
+    description:
+      "Workouts in my library that I can assign to clients (trainer accounts). Each has a " +
+      "workout_id for assign_workout. Read-only.",
+    inputSchema: { search: z.string().optional().describe("filter by title") },
+  },
+  json((a) => everfit.listWorkouts({ q: a.search })),
+);
+
+server.registerTool(
+  "assign_workout",
+  {
+    description:
+      "Assign a workout from my library to a client's calendar (trainer accounts). THIS WRITES " +
+      "REAL DATA the client sees on their calendar — confirm the client, workout and date with me " +
+      "before calling, and never guess them. Returns the new assignment_id and an undo command.",
+    inputSchema: {
+      workout_id: z.string().describe("from list_workouts"),
+      client_id: z.string().describe("from list_clients"),
+      date: z.string().optional().describe("YYYY-MM-DD, default today"),
+    },
+  },
+  json((a) => everfit.assignWorkout({ workout: a.workout_id, client: a.client_id, date: a.date })),
+);
+
+server.registerTool(
+  "unassign_workout",
+  {
+    description:
+      "Remove an assigned workout from a client's calendar (trainer accounts). THIS WRITES — " +
+      "it is the undo for assign_workout, which returns the exact assignment_id to pass here.",
+    inputSchema: { assignment_id: z.string().describe("the assignment_id from assign_workout") },
+  },
+  json((a) => everfit.unassignWorkout(a.assignment_id)),
 );
 
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.
