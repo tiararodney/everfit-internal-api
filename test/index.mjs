@@ -5,7 +5,8 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, symlinkSync, unli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mdy, setStr, sections, statusName, createClient, decodeToken, bodyMetricEntry } from "../src/client.mjs";
+import { mdy, setStr, sections, statusName, createClient, decodeToken, bodyMetricEntry, summarizeChatRoom, summarizeChatMessage } from "../src/client.mjs";
+import { wireQuery } from "../src/firebase.mjs";
 import { clearSession, permissionWarning, readSession, sessionPath, storedClientOptions, writeSession } from "../src/store.mjs";
 
 assert.equal(mdy("2026-08-13"), "08-13-2026");
@@ -702,6 +703,177 @@ try {
     await assert.rejects(c.logSavedMeal({ template_id: "nope" }), /no saved meal/);
   } finally {
     globalThis.fetch = realFetch;
+  }
+}
+
+// --- coach chat: rooms and messages shape, and the write path stops before sending ---
+{
+  const room = summarizeChatRoom({
+    room_id: "r1",
+    type: "direct",
+    room_name: "CKC Onlinecoaching Christian",
+    unread: 2,
+    chat_user: { _id: "u1", first_name: "Christian", last_name: "K" },
+    last_message: {
+      message_id: "-PKEY",
+      sender: "u1",
+      sender_info: { first_name: "Christian", last_name: "K" },
+      content: "hi",
+      time: 1797353379406,
+    },
+  });
+  assert.equal(room.partner.name, "Christian K");
+  assert.equal(room.last_message.key, "-PKEY"); // the paging cursor for getChatMessages
+  assert.equal(room.last_message.sent_at, new Date(1797353379406).toISOString());
+
+  const msg = summarizeChatMessage("-PKEY", {
+    content: "hello",
+    sender: "u1",
+    sender_info: { first_name: "Christian", last_name: "K" },
+    timestamp: 1797353379406,
+  });
+  assert.equal(msg.from, "Christian K");
+  assert.equal(msg.text, "hello");
+  assert.equal(msg.deleted, undefined); // absent, not false — keeps output small
+  assert.equal(summarizeChatMessage("k2", { was_deleted: true, system_message_type: 3 }).deleted, true);
+}
+
+// wireQuery mirrors the app's paging: orderByKey().limitToLast(n), endAt(key) inclusive.
+assert.deepEqual(wireQuery({ limit: 20 }), { i: ".key", l: 20, vf: "r" });
+assert.deepEqual(wireQuery({ limit: 20, endAt: "-PKEY" }), { i: ".key", l: 20, vf: "r", ep: "-PKEY" });
+assert.deepEqual(wireQuery({}), { i: ".key" });
+
+// composeChatMessage builds the app's two send bodies but must never POST them.
+{
+  const ROOMS = {
+    data: {
+      total: 1,
+      data: [
+        {
+          room_id: "r1",
+          type: "direct",
+          room_name: "Coach",
+          chat_user: { _id: "u1", first_name: "Christian", last_name: "K" },
+          last_message: { message_id: "-PKEY", sender: "u1", content: "hi", time: 1 },
+        },
+      ],
+    },
+  };
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    sent.push({ u: String(url), method: init.method ?? "GET", body: init.body && JSON.parse(init.body) });
+    return new Response(JSON.stringify(ROOMS), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const c = createClient({ token: jwt({ profileId: "c1", exp: inDays(10) }), clientId: "c1" });
+
+    // Existing room: the app's MessageRequest for POST v2/inbox/messages.
+    const prepared = await c.composeChatMessage({ message: "  see you monday  " });
+    assert.equal(prepared.status, "not sent");
+    assert.deepEqual(prepared.request, {
+      method: "POST",
+      path: "v2/inbox/messages",
+      body: { room_id: "r1", message: "see you monday" },
+    });
+    assert.equal(prepared.to.name, "Coach");
+
+    // Quoting: the reply id rides along as reply_message_id.
+    const quoted = await c.composeChatMessage({ message: "yes", roomId: "r1", replyTo: "-PKEY" });
+    assert.equal(quoted.request.body.reply_message_id, "-PKEY");
+
+    // No room yet: the create-room body keeps chat_id and drops room_id.
+    const first = await c.composeChatMessage({ message: "hi", partnerId: "u1" });
+    assert.deepEqual(first.request, {
+      method: "POST",
+      path: "inbox/v2/sendMessage",
+      body: { message: "hi", chat_id: "u1" },
+    });
+
+    await assert.rejects(c.composeChatMessage({ message: "   " }), /non-empty message/);
+    await assert.rejects(c.composeChatMessage({ message: "x", roomId: "r1", partnerId: "u1" }), /not both/);
+    await assert.rejects(c.composeChatMessage({ message: "x", roomId: "nope" }), /no chat room nope/);
+
+    assert.equal(
+      sent.filter((s) => s.method !== "GET").length,
+      0,
+      "compose must not send anything — the write path stops before the POST",
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+// getChatMessages reads history from Firebase: the wire auth and query shapes are the contract,
+// and the `before` bound is inclusive on the wire, so the boundary message must be dropped.
+{
+  const realFetch = globalThis.fetch;
+  const realWS = globalThis.WebSocket;
+  const sockets = [];
+  const FakeWS = class {
+    constructor(url) {
+      this.url = String(url);
+      this.sent = [];
+      sockets.push(this);
+      setTimeout(() => this.onopen?.(), 0);
+    }
+    send(s) {
+      const m = JSON.parse(s);
+      this.sent.push(m);
+      const r = m.d.r;
+      if (m.d.a === "auth") {
+        // The auth reply echoes the token back and arrives split into two transport frames.
+        const doc = JSON.stringify({ t: "d", d: { r, b: { s: "ok", d: { auth: { user_id: "me" } } } } });
+        const half = Math.ceil(doc.length / 2);
+        this.onmessage?.({ data: "2" });
+        this.onmessage?.({ data: doc.slice(0, half) });
+        this.onmessage?.({ data: doc.slice(half) });
+      } else if (m.d.a === "q") {
+        this.onmessage?.({ data: JSON.stringify({ t: "d", d: { b: { p: m.d.b.p, d: FakeWS.value } } }) });
+        this.onmessage?.({ data: JSON.stringify({ t: "d", d: { r, b: { s: "ok", d: {} } } }) });
+      }
+    }
+    close() {}
+  };
+  globalThis.WebSocket = FakeWS;
+  FakeWS.value = {
+    "-PK2": { content: "second", sender: "u1", timestamp: 2 },
+    "-PK1": { content: "first", sender: "me", timestamp: 1 },
+  };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("get-firebase-token")) return new Response(JSON.stringify({ firebase_token: "custom-tok" }));
+    if (u.includes("signInWithCustomToken")) return new Response(JSON.stringify({ idToken: "id-tok" }));
+    return new Response(JSON.stringify({ data: { total: 0, data: [] } }));
+  };
+  try {
+    const c = createClient({ token: jwt({ profileId: "c1", exp: inDays(10) }), clientId: "c1" });
+    const got = await c.getChatMessages({ roomId: "r1", limit: 20 });
+    assert.deepEqual(
+      got.messages.map((m) => m.key),
+      ["-PK1", "-PK2"],
+      "messages come oldest first",
+    );
+    const ws = sockets[0];
+    assert.match(ws.url, /wss:\/\/everfit-136b3\.firebaseio\.com\/\.ws\?v=5&ns=everfit-136b3$/);
+    const auth = ws.sent.find((m) => m.d.a === "auth");
+    assert.deepEqual(auth.d.b, { cred: "id-tok" }); // bare cred: noauth/gauth are refused by the server
+    const q = ws.sent.find((m) => m.d.a === "q");
+    assert.equal(q.d.b.p, "messages/r1");
+    assert.deepEqual(q.d.b.q, { i: ".key", l: 20, vf: "r" });
+
+    // Paging: one extra message is asked for and the inclusive boundary is filtered out.
+    FakeWS.value = { "-PK1": { content: "first", sender: "me", timestamp: 1 }, "-PK0": { content: "old", sender: "me", timestamp: 0 } };
+    const older = await c.getChatMessages({ roomId: "r1", limit: 1, before: "-PK1" });
+    assert.deepEqual(
+      older.messages.map((m) => m.key),
+      ["-PK0"],
+    );
+    const q2 = sockets.at(-1).sent.find((m) => m.d.a === "q");
+    assert.deepEqual(q2.d.b.q, { i: ".key", l: 2, vf: "r", ep: "-PK1" });
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.WebSocket = realWS;
   }
 }
 

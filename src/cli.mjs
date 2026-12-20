@@ -35,7 +35,7 @@ const METRIC_FLAGS = {
   power: "power",
   reps: "reps",
 };
-const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", ...Object.keys(METRIC_FLAGS)]);
+const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", ...Object.keys(METRIC_FLAGS)]);
 const opts = {};
 const args = [];
 for (let i = 0; i < rest.length; i++) {
@@ -290,6 +290,32 @@ try {
       );
       break;
     }
+    case "chat-rooms": {
+      out(await everfit.listChatRooms({ q: args[0], includeArchived: flags.has("--archived") }));
+      break;
+    }
+    case "chat-messages": {
+      out(
+        await everfit.getChatMessages({
+          roomId: args[0],
+          limit: opts.limit ? Number(opts.limit) : undefined,
+          before: opts.before,
+        }),
+      );
+      break;
+    }
+    case "chat-compose": {
+      if (!args.length) throw new Error('usage: chat-compose <message> [--room <id>] [--partner <id>] [--reply <key>]');
+      out(
+        await everfit.composeChatMessage({
+          message: args.join(" "),
+          roomId: opts.room,
+          partnerId: opts.partner,
+          replyTo: opts.reply,
+        }),
+      );
+      break;
+    }
     case "get": {
       if (!args[0]) throw new Error("usage: get <path> [k=v ...]");
       const params = Object.fromEntries(args.slice(1).map((p) => p.split(/=(.*)/s).slice(0, 2)));
@@ -318,6 +344,10 @@ try {
           "  meal-templates [search]                   saved meals (templates)\n" +
           "  meal-save <meal_id> | meal-unsave <meal_id>\n" +
           "  meal-log-saved <template_id> [--servings 2] [--category ...] [--day ...]\n" +
+          "  chat-rooms [search] [--archived]          my chat conversations (the coach chat)\n" +
+          "  chat-messages [room_id] [--limit 20] [--before <message_key>]\n" +
+          "  chat-compose <message> [--room <id>] [--partner <id>] [--reply <key>]\n" +
+          "      prepares the send request and stops there — nothing is sent\n" +
           "  get <path> [k=v ...]                      any endpoint",
       );
       process.exit(1);

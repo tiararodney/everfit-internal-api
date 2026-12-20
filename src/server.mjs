@@ -302,6 +302,60 @@ server.registerTool(
   json(({ meal_id }) => everfit.setMealSaved(meal_id, false)),
 );
 
+server.registerTool(
+  "list_chat_rooms",
+  {
+    description:
+      "My Everfit chat conversations (the inbox the coach chat lives in), each with its name, " +
+      "unread count and last message. The 1:1 chat with my coach is the room of type 'direct'. " +
+      "Room ids from here are what read_chat_messages and prepare_chat_message take. Read-only.",
+    inputSchema: {
+      search: z.string().optional().describe("filter by room name or participant"),
+      include_archived: z.boolean().optional().describe("default false"),
+    },
+  },
+  json((a) => everfit.listChatRooms({ q: a.search, includeArchived: a.include_archived })),
+);
+
+server.registerTool(
+  "read_chat_messages",
+  {
+    description:
+      "Messages of one chat conversation, oldest first (default: my coach chat, the last 20). " +
+      "Read-only. Each message has a 'key' — pass it as 'before' to page further back in the " +
+      "history. Media messages show as a text of null with an attachment URL.",
+    inputSchema: {
+      room_id: z.string().optional().describe("from list_chat_rooms; defaults to my coach chat"),
+      limit: z.number().int().positive().max(100).optional().describe("default 20"),
+      before: z.string().optional().describe("message key — only messages older than this one"),
+    },
+  },
+  json((a) => everfit.getChatMessages({ roomId: a.room_id, limit: a.limit, before: a.before })),
+);
+
+server.registerTool(
+  "prepare_chat_message",
+  {
+    description:
+      "Draft a chat message to my coach: resolves the conversation and returns the exact request " +
+      "that would post it — and STOPS THERE. It never sends anything and creates no data, so it " +
+      "is safe to call while we polish the wording. Delivering the message is not implemented " +
+      "yet; show me the prepared text and wait for me to decide how to send it.",
+    inputSchema: {
+      message: z.string().describe("the message text"),
+      room_id: z.string().optional().describe("target room from list_chat_rooms; defaults to my coach chat"),
+      partner_id: z
+        .string()
+        .optional()
+        .describe("profile id — prepare a first message to this person instead of an existing room"),
+      reply_to: z.string().optional().describe("message key to quote"),
+    },
+  },
+  json((a) =>
+    everfit.composeChatMessage({ message: a.message, roomId: a.room_id, partnerId: a.partner_id, replyTo: a.reply_to }),
+  ),
+);
+
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(realpathSync(entry)).href) {

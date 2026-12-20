@@ -1,5 +1,6 @@
 // Pure Everfit API client — no MCP. Reverse-engineered from iOS app traffic (v3.99.1).
 // Usable standalone: import { createClient } from "./client.mjs"
+import { rtdbGet, signInWithCustomToken, wireQuery } from "./firebase.mjs";
 // No `process` on Hermes/browsers/Workers — read env defensively so this file loads anywhere.
 const env = typeof process === "undefined" ? {} : (process.env ?? {});
 // Overridable: accounts on another backend shard set EVERFIT_API_BASE.
@@ -91,6 +92,55 @@ export function summarizeAssignment(a) {
  * profileId is the client id, so a token alone is enough to make date-range queries.
  * Not verified — we only trust these claims for our own routing/expiry decisions.
  */
+/** One chat room (inbox conversation): the coach chat is the "direct" room. */
+export function summarizeChatRoom(r) {
+  const partner = r.chat_user
+    ? {
+        id: r.chat_user._id,
+        name: r.chat_user.full_name ?? `${r.chat_user.first_name ?? ""} ${r.chat_user.last_name ?? ""}`.trim(),
+      }
+    : null;
+  return {
+    room_id: r.room_id,
+    type: r.type, // "direct" (1:1 with the coach) or "group"
+    name: r.room_name,
+    partner,
+    unread: r.unread ?? 0,
+    is_archived: Boolean(r.is_archived),
+    last_message: r.last_message
+      ? {
+          key: r.last_message.message_id, // the Firebase push key — the `before` cursor for getChatMessages
+          from: r.last_message.sender_info
+            ? `${r.last_message.sender_info.first_name ?? ""} ${r.last_message.sender_info.last_name ?? ""}`.trim()
+            : r.last_message.sender,
+          text: r.last_message.content ?? null,
+          sent_at: isoTime(r.last_message.time ?? r.last_message.timestamp ?? r.last_sent_message_at),
+        }
+      : null,
+  };
+}
+
+/** One chat message as stored in Firebase. `key` is the push key and the paging cursor. */
+export function summarizeChatMessage(key, m) {
+  return {
+    key,
+    sent_at: isoTime(m.timestamp ?? m.time),
+    from: m.sender_info
+      ? `${m.sender_info.first_name ?? ""} ${m.sender_info.last_name ?? ""}`.trim()
+      : m.sender,
+    from_id: m.sender ?? null,
+    text: m.content ?? null,
+    reply_to: m.reply_message_id ?? null,
+    attachment: m.attachment ?? null,
+    attachment_type: m.attachment_type ?? null,
+    system: m.system_message_type ?? null, // non-null for join/leave notices rather than chat
+    deleted: m.was_deleted ? true : undefined,
+    edited: m.is_edited || m.edit_count ? true : undefined,
+  };
+}
+
+const isoTime = (ms) => (ms == null ? null : new Date(ms).toISOString());
+
 export function decodeToken(jwt) {
   try {
     // atob, not Buffer, so this file stays runtime-agnostic (Hermes/RN, browsers, Workers, Deno).
@@ -722,6 +772,115 @@ export function createClient({ email, password, timezone, token, clientId, baseU
       const u = await get("profile/v2/client");
       const { firebase_token, token, refresh_token, switch_platform_token, ...rest } = u.data ?? u;
       return rest;
+    },
+
+    /**
+     * Chat conversations (the inbox the coach chat lives in) — GET v2/inbox/rooms.
+     * The 1:1 coach chat is the "direct" room. Each room carries its last message, so this
+     * doubles as a preview list.
+     *
+     * @param {object} [o]
+     * @param {string} [o.q]             search room names / participants
+     * @param {number} [o.page]          1-based
+     * @param {number} [o.perPage]
+     * @param {boolean} [o.includeArchived]
+     * @param {number} [o.lastTime]      ms timestamp — rooms with activity before this
+     */
+    async listChatRooms({ q, page = 1, perPage = 20, includeArchived = false, lastTime } = {}) {
+      const res = await get("v2/inbox/rooms", {
+        q,
+        page,
+        per_page: perPage,
+        include_archived_rooms: includeArchived,
+        last_time: lastTime,
+      });
+      return { total: res.data?.total ?? 0, rooms: (res.data?.data ?? []).map(summarizeChatRoom) };
+    },
+
+    /**
+     * Messages of one chat room, oldest first. There is no REST endpoint for these — the apps
+     * read them from Firebase Realtime Database (see firebase.mjs for why that cannot be REST).
+     * `before` pages backwards through history and is the `key` of a message you already have.
+     *
+     * @param {object} o
+     * @param {string} [o.roomId]  from listChatRooms; defaults to the first room (the coach chat)
+     * @param {number} [o.limit]   default 20
+     * @param {string} [o.before]  message key — return only messages older than this one
+     */
+    async getChatMessages({ roomId, limit = 20, before } = {}) {
+      let room = roomId;
+      if (!room) room = (await this.listChatRooms()).rooms[0]?.room_id;
+      if (!room) throw new Error("no chat rooms visible on this account");
+
+      const { firebase_token: customToken } = await get("profile/get-firebase-token");
+      const idToken = await signInWithCustomToken(customToken);
+      // The wire bound (`ep`) is inclusive, so ask for one extra and drop the boundary message.
+      const value = await rtdbGet({
+        idToken,
+        path: `messages/${room}`,
+        query: wireQuery({ limit: before ? limit + 1 : limit, endAt: before }),
+      });
+      const entries = Object.entries(value ?? {})
+        .filter(([key]) => key !== before)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .slice(-limit);
+      return { room_id: room, messages: entries.map(([key, m]) => summarizeChatMessage(key, m)) };
+    },
+
+    /**
+     * The write path up until actually sending: resolve the room and build the exact request the
+     * app would POST — then stop. NOTHING IS SENT and no data is created anywhere, so this is
+     * safe to call freely; sending stays a deliberate future step.
+     *
+     * Mirrors the app's sendTextMessage: an existing room posts {room_id, message} to
+     * v2/inbox/messages; a first message to a person posts {message, chat_id} to
+     * inbox/v2/sendMessage, which creates the room as a side effect.
+     *
+     * @param {object} o
+     * @param {string} o.message   the text; required and must be non-empty
+     * @param {string} [o.roomId]  target room from listChatRooms; defaults to the first room
+     * @param {string} [o.partnerId]  profile id — prepare a first message to this person instead
+     * @param {string} [o.replyTo]  message key to quote
+     */
+    async composeChatMessage({ message, roomId, partnerId, replyTo } = {}) {
+      const text = String(message ?? "").trim();
+      if (!text) throw new Error("composeChatMessage needs a non-empty message");
+
+      if (partnerId) {
+        if (roomId) throw new Error("pass roomId or partnerId, not both — partnerId prepares a new conversation");
+        return {
+          status: "not sent",
+          to: { partner_id: partnerId },
+          request: {
+            method: "POST",
+            path: "inbox/v2/sendMessage",
+            body: { message: text, chat_id: partnerId, ...(replyTo ? { reply_message_id: replyTo } : {}) },
+          },
+          note:
+            "prepared only, nothing was sent. This first-message request would create the " +
+            "conversation when posted; the send itself is not implemented in this client.",
+        };
+      }
+
+      const { rooms } = await this.listChatRooms({ includeArchived: true });
+      const room = roomId ? rooms.find((r) => r.room_id === roomId) : rooms[0];
+      if (!room) {
+        throw new Error(
+          roomId
+            ? `no chat room ${roomId} on this account — see listChatRooms`
+            : "no chat room on this account — pass partnerId to prepare a first message",
+        );
+      }
+      return {
+        status: "not sent",
+        to: { room_id: room.room_id, name: room.name ?? room.partner?.name },
+        request: {
+          method: "POST",
+          path: "v2/inbox/messages",
+          body: { room_id: room.room_id, message: text, ...(replyTo ? { reply_message_id: replyTo } : {}) },
+        },
+        note: "prepared only, nothing was sent — sending is deliberately not implemented in this client.",
+      };
     },
   };
 }
