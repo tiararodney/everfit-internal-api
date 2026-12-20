@@ -36,7 +36,7 @@ const METRIC_FLAGS = {
   power: "power",
   reps: "reps",
 };
-const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", "app", "client", ...Object.keys(METRIC_FLAGS)]);
+const VALUE_FLAGS = new Set(["start", "end", "duration", "note", "library", "unit", "date", "day", "time", "category", "protein", "carbs", "fat", "servings", "name", "limit", "before", "room", "partner", "reply", "app", "client", "type", ...Object.keys(METRIC_FLAGS)]);
 const opts = {};
 const args = [];
 for (let i = 0; i < rest.length; i++) {
@@ -372,6 +372,32 @@ try {
       out(await everfit.unassignWorkout(args[0]));
       break;
     }
+    case "invite": {
+      if (args.length < 3) throw new Error("usage: invite <first_name> <last_name> <email> [--type Online|In-Person] [--no-mail] [--dry-run]");
+      const body = {
+        client_info: { first_name: args[0], last_name: args[1], email: args[2], ...(opts.type ? { client_type: opts.type } : {}) },
+        send_mail: !flags.has("--no-mail"),
+      };
+      if (flags.has("--dry-run")) {
+        out({ method: "POST", path: "trainer/invite", body });
+        break;
+      }
+      out(
+        await everfit.inviteClient({
+          firstName: args[0],
+          lastName: args[1],
+          email: args[2],
+          clientType: opts.type,
+          sendMail: !flags.has("--no-mail"),
+        }),
+      );
+      break;
+    }
+    case "delete-client": {
+      if (!args[0]) throw new Error("usage: delete-client <client_id>  (undo for invite)");
+      out(await everfit.removeClient(args[0]));
+      break;
+    }
     case "get": {
       if (!args[0]) throw new Error("usage: get <path> [k=v ...]");
       const params = Object.fromEntries(args.slice(1).map((p) => p.split(/=(.*)/s).slice(0, 2)));
@@ -411,6 +437,8 @@ try {
           "  workouts [search]                         workout library I can assign\n" +
           "  assign <workout_id> --client <client_id> [--date YYYY-MM-DD] [--dry-run]\n" +
           "  unassign <assignment_id>                  undo an assign\n" +
+          "  invite <first> <last> <email> [--type ...] [--no-mail] [--dry-run]\n" +
+          "  delete-client <client_id>                 undo an invite\n" +
           "  get <path> [k=v ...]                      any endpoint",
       );
       process.exit(1);

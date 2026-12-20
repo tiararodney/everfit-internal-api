@@ -372,7 +372,7 @@ server.registerTool(
       "time. Read-only.",
     inputSchema: {
       search: z.string().optional().describe("filter by name or email"),
-      include_archived: z.boolean().optional().describe("default false"),
+      include_archived: z.boolean().optional().describe("list archived clients instead of active ones; default false"),
     },
   },
   json((a) => everfit.listClients({ q: a.search, archived: a.include_archived })),
@@ -431,6 +431,39 @@ server.registerTool(
     inputSchema: { assignment_id: z.string().describe("the assignment_id from assign_workout") },
   },
   json((a) => everfit.unassignWorkout(a.assignment_id)),
+);
+
+server.registerTool(
+  "invite_client",
+  {
+    description:
+      "Invite someone to be my client (trainer accounts). THIS WRITES REAL DATA — it creates a " +
+      "client record and, unless I say otherwise, emails them an invitation. Confirm the name, " +
+      "email and whether to send the email with me before calling. Returns the new client_id and " +
+      "an undo command.",
+    inputSchema: {
+      first_name: z.string(),
+      last_name: z.string(),
+      email: z.string().describe("their email address"),
+      client_type: z.string().optional().describe("roster classification, e.g. 'Online' or 'In-Person'"),
+      send_mail: z.boolean().optional().describe("default true — false creates the record without emailing them"),
+    },
+  },
+  json((a) =>
+    everfit.inviteClient({ firstName: a.first_name, lastName: a.last_name, email: a.email, clientType: a.client_type, sendMail: a.send_mail }),
+  ),
+);
+
+server.registerTool(
+  "delete_client",
+  {
+    description:
+      "Remove a client from my roster (trainer accounts). THIS WRITES AND IS DESTRUCTIVE — " +
+      "only as the undo for invite_client (which returns the exact client_id), or when I " +
+      "explicitly ask to remove someone. Never call this to 'tidy up'.",
+    inputSchema: { client_id: z.string().describe("the client_id from invite_client or list_clients") },
+  },
+  json((a) => everfit.removeClient(a.client_id)),
 );
 
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.

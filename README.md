@@ -171,14 +171,17 @@ long-lived unattended install needs the password to keep working.
 | `list_chat_rooms(search?, include_archived?)` | Chat conversations (the coach chat inbox) with names, unread counts and last messages. The 1:1 chat with your coach is the `direct` room. |
 | `read_chat_messages(room_id?, limit?, before?)` | Messages of a conversation, oldest first. Defaults to your coach chat. `before` (a message `key`) pages further back. |
 | `prepare_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends nothing.** Drafts a chat message: resolves the room and returns the exact request that would post it, then stops. |
-| `list_clients(search?, include_archived?)` | My client roster (trainer accounts). Each `client_id` feeds the `client_id` parameters elsewhere. |
+| `list_clients(search?, include_archived?)` | My client roster (trainer accounts). Each `client_id` feeds the `client_id` parameters elsewhere. `include_archived` lists archived clients instead of active ones. |
 | `get_client_overview(client_id)` | One client at a glance (trainer accounts): profile, training compliance (assigned vs tracked), feature toggles. |
 | `list_workouts(search?)` | Workouts in my library that I can assign (trainer accounts). |
 | `assign_workout({workout_id, client_id, date?})` | **Writes.** Puts a workout on a client's calendar — they see it. Returns the new `assignment_id` and an `undo` command. |
 | `unassign_workout(assignment_id)` | **Writes.** Removes an assigned workout — the undo for `assign_workout`. |
+| `invite_client({first_name, last_name, email, client_type?, send_mail?})` | **Writes.** Creates a client record and emails them an invitation (unless `send_mail: false`). Returns the `client_id` and an `undo` command. |
+| `delete_client(client_id)` | **Writes, destructive.** Removes a client from the roster — the undo for `invite_client`. |
 
 `log_activity`, `log_body_metric`, `log_meal`, `remove_meal`, `log_saved_meal`, `save_meal`,
-`unsave_meal`, `assign_workout` and `unassign_workout` are the only tools that write. Their
+`unsave_meal`, `assign_workout`, `unassign_workout`, `invite_client` and `delete_client` are the
+only tools that write. Their
 descriptions tell the model to confirm details
 first and not to invent numbers, but that is a prompt,
 not a guarantee — an agent can create real entries in your training log. Nothing an agent does is
@@ -276,6 +279,8 @@ everfit workout <assignment_id>             # one of their workouts in full
 everfit workouts [search]                  # the library of workouts I can assign
 everfit assign <workout_id> --client <id> [--date YYYY-MM-DD] [--dry-run]
 everfit unassign <assignment_id>           # the undo for assign
+everfit invite <first> <last> <email> [--type Online|In-Person] [--no-mail] [--dry-run]
+everfit delete-client <client_id>          # the undo for invite
 ```
 
 - `client`'s compliance block is the "are they keeping up" glance: assigned vs. tracked

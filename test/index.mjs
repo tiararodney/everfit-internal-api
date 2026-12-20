@@ -989,6 +989,8 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
       ? { data: { _id: "c1", first_name: "Kris", last_name: "Wilson", trainers: [{ trainer: "t1", active: true, updatedAt: 1 }] } }
       : u.endsWith("workout/v2/assign")
       ? { data: { _id: "a1", day: "12-28-2026" } }
+      : u.endsWith("trainer/invite")
+      ? { data: { _id: "c2", full_name: "API Smoke", email: "api-smoke@example.com" } }
       : u.includes("list_mobile")
       ? { data: [{ _id: "w1", title: "Lower Body" }], total: 1 }
       : u.includes("assignments/mobile")
@@ -1036,6 +1038,25 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
 
     await c.unassignWorkout("a1");
     assert.match(sent.find((s) => s.method === "DELETE").u, /workout\/v2\/assignment\/a1\/delete$/);
+
+    // invite_client writes {client_info, send_mail} — the app's shape — and delete_client is the
+    // app's two-step undo: archive first, delete second (a direct delete is refused with 406).
+    const invited = await c.inviteClient({ firstName: "API", lastName: "Smoke", email: "api-smoke@example.com", clientType: "Online", sendMail: false });
+    assert.equal(invited.client_id, "c2");
+    assert.equal(invited.undo, "everfit delete-client c2");
+    const invite = sent.find((s) => s.method === "POST" && s.u.endsWith("trainer/invite"));
+    assert.deepEqual(invite.body, {
+      client_info: { first_name: "API", last_name: "Smoke", email: "api-smoke@example.com", client_type: "Online" },
+      send_mail: false,
+    });
+    await assert.rejects(c.inviteClient({ lastName: "x", email: "e" }), /needs a first name/);
+
+    await c.removeClient("c2");
+    const steps = sent.filter((s) => s.method === "POST" && /archive-clients|trainer\/client\/delete/.test(s.u));
+    assert.match(steps[0].u, /archive-clients$/);
+    assert.deepEqual(steps[0].body, { clients: ["c2"] });
+    assert.match(steps[1].u, /trainer\/client\/delete$/);
+    assert.deepEqual(steps[1].body, { clients: ["c2"] });
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -35,7 +35,7 @@ export function createCoachApi({ get, send }) {
      * @param {string} [o.q]        search name/email
      * @param {number} [o.page]
      * @param {number} [o.perPage]
-     * @param {boolean} [o.archived]  include archived clients
+     * @param {boolean} [o.archived]  list archived clients instead of active ones
      */
     async listClients({ q, page = 1, perPage = 20, archived = false } = {}) {
       const res = await get("trainer/v2/clients_mobile_list", {
@@ -127,6 +127,53 @@ export function createCoachApi({ get, send }) {
       if (!assignmentId) throw new Error("unassignWorkout needs an assignment id");
       await send("DELETE", `workout/v2/assignment/${assignmentId}/delete`);
       return { assignment_id: assignmentId, removed: true };
+    },
+
+    /**
+     * Invite someone to be my client — POST trainer/invite. THIS WRITES: creates a client record,
+     * and unless sendMail is false it emails them an invitation. Round-trip verified 2026-12-20
+     * with a throwaway invitee; undo with removeClient (the returned `undo` field has the command).
+     *
+     * @param {object} a
+     * @param {string} a.firstName
+     * @param {string} a.lastName
+     * @param {string} a.email
+     * @param {string} [a.clientType]  the roster's classification, e.g. "Online" or "In-Person"
+     * @param {boolean} [a.sendMail]   default true (the app's behaviour); false creates quietly
+     */
+    async inviteClient({ firstName, lastName, email, clientType, sendMail = true } = {}) {
+      if (!firstName) throw new Error("inviteClient needs a first name");
+      if (!lastName) throw new Error("inviteClient needs a last name");
+      if (!email) throw new Error("inviteClient needs an email");
+      const res = await send("POST", "trainer/invite", {
+        client_info: {
+          first_name: firstName,
+          last_name: lastName,
+          email,
+          ...(clientType ? { client_type: clientType } : {}),
+        },
+        send_mail: Boolean(sendMail),
+      });
+      const d = res.data ?? res;
+      return {
+        client_id: d._id,
+        name: d.full_name ?? `${firstName} ${lastName}`,
+        email: d.email ?? email,
+        invitation_link: d.invitation_link ?? null,
+        undo: `everfit delete-client ${d._id}`,
+      };
+    },
+
+    /**
+     * Remove a client from my roster — the undo for inviteClient. THIS WRITES, and it is the
+     * app's own two-step: an active client must be archived before it can be deleted (the delete
+     * refuses otherwise with 406). Round-trip verified 2026-12-20.
+     */
+    async removeClient(clientId) {
+      if (!clientId) throw new Error("removeClient needs a client id");
+      await send("POST", "v3/client-management/archive-clients", { clients: [clientId] });
+      await send("POST", "trainer/client/delete", { clients: [clientId] });
+      return { client_id: clientId, removed: true };
     },
   };
 }
