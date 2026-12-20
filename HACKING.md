@@ -155,3 +155,37 @@ action, so the traffic does not show them.
   response's `_id` (journal record) or `value` (macro doc id); `POST /api/macro/remove-meal`
   takes `{client, mealId}` and resets the day's rollup. The full macro surface is in
   `docs/openapi.json`.
+- Coach chat (the inbox) is split across two backends. The REST API owns rooms and sending:
+  `GET /api/v2/inbox/rooms` lists conversations, `POST /api/v2/inbox/messages` posts to an
+  existing room (`{room_id, message}`), `POST /api/inbox/v2/sendMessage` posts to a person and
+  creates the room (`{chat_id, message}`) — the send body is the app's `MessageRequest`, and the
+  text field is `message`, not `content`. Message *history* has no REST endpoint on any client;
+  it lives in Firebase Realtime Database (project `everfit-136b3`), and every app reads it there.
+  The route in, verified live 2026-12-20:
+
+  1. `GET /api/profile/get-firebase-token` returns a single-use custom token. It embeds the whole
+     profile in the JWT (~14 KB — the trainer record is a claim), so the ID token minted from it
+     is ~14 KB too. That is why RTDB's REST interface is unusable here: its `?auth=` param or
+     `Authorization` header blows past the front-end nginx ~8 KB limit with a bare `400`.
+  2. Exchange it at `POST https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken
+     ?key=AIzaSyAFjyyLKdsCjat7PKwGpZ5jbE2WhSjDmRg` (`{token, returnSecureToken: true}`) for an ID
+     token. The api key is public — it ships in the APK and web bundle.
+  3. Open `wss://everfit-136b3.firebaseio.com/.ws?v=5&ns=everfit-136b3` and speak the SDK's wire
+     protocol (it is the firebase-js-sdk websocket transport, visible in the web bundle):
+     messages are `{"t":"d","d":{r, a, b}}` with `r` the request id the reply echoes; a text
+     frame that is only digits is a frame count and that many frames join into one JSON (the auth
+     reply arrives split). Auth is `{r:1, a:"auth", b:{cred:<idToken>}}` — bare `cred` only: the
+     SDK's `noauth: true` flag gets the message rejected ("Error on incoming message"), and
+     `"gauth"` (what the SDK picks for tokens without a `claims` claim) comes back
+     `permission_denied`. Then a listen: `{r:2, a:"q", b:{p:"messages/<roomId>", q:<params>,
+     t:<tag>, h:""}}`, answered by a data event `{b:{p, d:<value>}}` before the `{r:2, b:{s:"ok"}}`
+     completion.
+  4. Query params are the SDK's wire form: `i: ".key"` (order by push key — the message order),
+     `l: n` + `vf: "r"` (limitToLast), `ep: <key>` (endAt, INCLUSIVE — filter the boundary out for
+     `endBefore` paging). Key-index queries reject name bounds (`sn`/`en`): "Too many parameters
+     for key index". `h: ""` is the empty-cache hash, which always mismatches and so returns full
+     data.
+
+  Messages are keyed by Firebase push ids (the `message_id` in a room's `last_message`) and carry
+  `{content, sender, sender_info, timestamp, room_id, ...}` — `content` on the wire, `message` in
+  the send body. `src/firebase.mjs` implements all of the above.

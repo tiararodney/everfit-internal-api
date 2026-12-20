@@ -157,6 +157,9 @@ long-lived unattended install needs the password to keep working.
 | `log_saved_meal({template_id, servings?, category?, day?, time?})` | **Writes.** Logs a saved template again, scaled by servings. Returns the new `meal_id` and an `undo` command. |
 | `save_meal(meal_id)` | **Writes.** Saves a logged meal as a reusable template (the app's "Save meal"). Undo with `unsave_meal`. |
 | `unsave_meal(meal_id)` | **Writes.** Removes a meal from the templates. The meal stays logged. |
+| `list_chat_rooms(search?, include_archived?)` | Chat conversations (the coach chat inbox) with names, unread counts and last messages. The 1:1 chat with your coach is the `direct` room. |
+| `read_chat_messages(room_id?, limit?, before?)` | Messages of a conversation, oldest first. Defaults to your coach chat. `before` (a message `key`) pages further back. |
+| `prepare_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends nothing.** Drafts a chat message: resolves the room and returns the exact request that would post it, then stops. |
 
 `log_activity`, `log_body_metric`, `log_meal`, `remove_meal`, `log_saved_meal`, `save_meal` and
 `unsave_meal` are the only tools that write. Their descriptions tell the model to confirm details
@@ -165,6 +168,10 @@ not a guarantee — an agent can create real entries in your training log. Nothi
 permanent: remove a mistaken activity with `everfit delete-activity <id>` and a mistaken meal with
 `remove_meal` (both return the exact undo command). Drop the write-tool registrations from
 `src/server.mjs` if you want a strictly read-only server.
+
+Chat is read-mostly by construction: `prepare_chat_message` stops before the POST and nothing in
+this package can send a message, so no agent can talk to your coach through it — yet. The day that
+changes, that send becomes a write tool like the others.
 
 ## CLI
 
@@ -216,6 +223,21 @@ everfit meal-save <meal_id>            # save a logged meal as a template
 everfit meal-unsave <meal_id>
 everfit meal-log-saved <template_id> [--servings 2] [--category lunch] [--day ...]
 ```
+
+### The coach chat
+
+```bash
+everfit chat-rooms [search] [--archived]  # conversations with previews of the last message
+everfit chat-messages [room_id] [--limit 20] [--before <message_key>]
+everfit chat-compose "see you monday" [--room <id>] [--partner <id>] [--reply <key>]
+```
+
+- `chat-messages` defaults to the coach chat (the `direct` room) and returns messages oldest
+  first. Pass a message's `key` as `--before` to page further back through history.
+- `chat-compose` **sends nothing**: it prints the exact request the app would post and stops.
+  Sending a message is deliberately not implemented.
+- Chat history lives in Firebase, not in the Everfit REST API — `chat-messages` therefore needs a
+  runtime with a global `WebSocket` (Node ≥ 22, browsers, React Native).
 
 - `--duration` is minutes. With no `--start`, the session is assumed to have just ended.
 - Metric flags: `--distance --hr --calories --elevation --cadence --power --reps`. A bare number

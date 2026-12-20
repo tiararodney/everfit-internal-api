@@ -1149,6 +1149,267 @@
           }
         }
       }
+    },
+    "/profile/get-firebase-token": {
+      "get": {
+        "summary": "Mint a Firebase custom token (the chat backend)",
+        "description": "Chat messages are not in this REST API: they live in Firebase Realtime Database (project everfit-136b3). This mints a single-use custom token, which the clients exchange at https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=<app api key> for a Firebase ID token and use to authenticate a database WebSocket session. WARNING: the custom token embeds the whole profile (a ~14 KB JWT — the trainer record rides in the claims), so the ID token is ~14 KB too. That makes RTDB's REST interface unusable for Everfit (auth goes in a URL param or header and nginx rejects both over ~8 KB); talk to the database over the WebSocket wire protocol instead — see HACKING.md. The response is a credential: never log or display it.",
+        "responses": {
+          "200": {
+            "description": "{ firebase_token } — single-use custom token, contains personal data"
+          }
+        }
+      }
+    },
+    "/v2/inbox/rooms": {
+      "get": {
+        "summary": "List chat conversations (the coach chat inbox)",
+        "description": "The 1:1 coach chat is the room of type 'direct'. Each room carries `unread`, `room_name`, `chat_user` (the partner of a direct room) and `last_message` — whose `message_id` is the message's Firebase push key, the cursor for paging message history.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "filter by room name or participant",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_archived_rooms",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "last_time",
+            "in": "query",
+            "description": "ms timestamp",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ data: { total, data: [room] } }"
+          }
+        }
+      }
+    },
+    "/v2/inbox/messages": {
+      "post": {
+        "summary": "Send a chat message to an existing room",
+        "description": "The app's MessageRequest. The text field is `message` (not `content` — that is what messages carry when read back from Firebase). Optional: `reply_message_id` to quote, single-media fields (attachment, attachment_type, attachment_id, attachment_duration, attachment_amplitude, attachment_width, attachment_height, attachment_source), `attachments` for multiple files, `preview`/`show_link_preview` for link previews. NOT exercised by this client — sending is deliberately not implemented; the schema comes from the Android app's MessageRequest (see HACKING.md).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "room_id",
+                  "message"
+                ],
+                "properties": {
+                  "room_id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string",
+                    "description": "the text"
+                  },
+                  "reply_message_id": {
+                    "type": "string",
+                    "description": "message key to quote"
+                  },
+                  "attachment": {
+                    "type": "string",
+                    "description": "attachment URL"
+                  },
+                  "attachment_type": {
+                    "type": "string"
+                  },
+                  "attachment_id": {
+                    "type": "string"
+                  },
+                  "attachment_duration": {
+                    "type": "integer"
+                  },
+                  "attachment_amplitude": {
+                    "type": "string"
+                  },
+                  "attachment_width": {
+                    "type": "string"
+                  },
+                  "attachment_height": {
+                    "type": "string"
+                  },
+                  "attachment_source": {
+                    "type": "string"
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "preview": {
+                    "type": "object",
+                    "description": "link-preview card"
+                  },
+                  "show_link_preview": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the created message"
+          }
+        }
+      }
+    },
+    "/inbox/v2/sendMessage": {
+      "post": {
+        "summary": "First message to a person — creates the conversation",
+        "description": "Same MessageRequest body as /v2/inbox/messages, but with `chat_id` (the partner's profile id) instead of `room_id`. Creating the direct room is a side effect. NOT exercised by this client — sending is deliberately not implemented.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chat_id",
+                  "message"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string",
+                    "description": "the partner's profile id"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "reply_message_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the created message (and room)"
+          }
+        }
+      }
+    },
+    "/inbox/openChat": {
+      "post": {
+        "summary": "Mark a chat conversation read",
+        "description": "Form-encoded {room_id}. The app calls it when a conversation is opened; it clears the unread count. This client never calls it — reading history must not mark anything read. From the Android app's InboxAPI; not exercised by this client.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "room_id"
+                ],
+                "properties": {
+                  "room_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
+    },
+    "/inbox/markUnread": {
+      "post": {
+        "summary": "Mark a chat conversation unread",
+        "description": "Form-encoded {room_id}. From the Android app's InboxAPI; not exercised by this client.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "room_id"
+                ],
+                "properties": {
+                  "room_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
+    },
+    "/inbox/ping": {
+      "post": {
+        "summary": "Chat presence ping",
+        "description": "Form-encoded {room_id}. The app pings while a conversation is open; the exact server-side effect is unverified. From the Android app's InboxAPI; not exercised by this client.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "room_id"
+                ],
+                "properties": {
+                  "room_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
     }
   },
   "components": {
