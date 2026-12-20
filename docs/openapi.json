@@ -2201,6 +2201,162 @@
           }
         }
       }
+    },
+    "/v2/inbox/messages/edit": {
+      "post": {
+        "summary": "Edit my chat message",
+        "description": "EditMessageRequest {room_id, message_id, content} (from the app's model). The message gains an 'edited' marker both sides see. Verified live 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "room_id",
+                  "message_id",
+                  "content"
+                ],
+                "properties": {
+                  "room_id": {
+                    "type": "string"
+                  },
+                  "message_id": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/inbox/deleteMessage": {
+      "post": {
+        "summary": "Delete my chat message (soft)",
+        "description": "DeleteMessageRequest {chat_id, message_id, room_id} — chat_id is the caller's profile id. SOFT delete: the message stays as a 'deleted' tombstone and the text cannot be restored. Verified live 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chat_id",
+                  "message_id",
+                  "room_id"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string"
+                  },
+                  "message_id": {
+                    "type": "string"
+                  },
+                  "room_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/reaction": {
+      "put": {
+        "summary": "React to content (chat message, comment, forum post, food journal, macro meal)",
+        "description": "ReactionRequest {target_type, target_id?, inbox_room_id?, inbox_message_id?, type}. WIRE QUIRK: target_type takes snake_case ('chat_message') even though the validation error lists pretty names ('chat message'). Types: like, heart, haha, star_struck, acting_cool, muscular_arm, hi_five, fire, celebration, trophy, ... One reaction per user per target (add-once). Verified live 2026-12-20.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "target_type",
+                  "type"
+                ],
+                "properties": {
+                  "target_type": {
+                    "type": "string"
+                  },
+                  "target_id": {
+                    "type": "string"
+                  },
+                  "inbox_room_id": {
+                    "type": "string"
+                  },
+                  "inbox_message_id": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the reaction summary"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove my reaction",
+        "description": "Query params: target_type, target_id?/inbox_room_id?+inbox_message_id? (the DELETE takes them in the QUERY, unlike the PUT's body). Verified live 2026-12-20.",
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "inbox_room_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "inbox_message_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the reaction summary"
+          }
+        }
+      }
     }
   },
   "components": {

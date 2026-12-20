@@ -916,8 +916,10 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
     "-PK2": { content: "second", sender: "u1", timestamp: 2 },
     "-PK1": { content: "first", sender: "me", timestamp: 1 },
   };
-  globalThis.fetch = async (url) => {
+  const chatPosts = [];
+  globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
+    if (init.method && init.method !== "GET") chatPosts.push({ u, method: init.method, body: init.body && JSON.parse(init.body) });
     if (u.includes("get-firebase-token")) return new Response(JSON.stringify({ firebase_token: "custom-tok" }));
     if (u.includes("signInWithCustomToken")) return new Response(JSON.stringify({ idToken: "id-tok" }));
     return new Response(JSON.stringify({ data: { total: 0, data: [] } }));
@@ -947,6 +949,34 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
     );
     const q2 = sockets.at(-1).sent.find((m) => m.d.a === "q");
     assert.deepEqual(q2.d.b.q, { i: ".key", l: 2, vf: "r", ep: "-PK1" });
+
+    // The chat extras (round-trip verified live on a self-chat 2026-12-20): edit carries the
+    // previous text for an undo, delete is a soft delete with none, reactions add and remove.
+    FakeWS.value = { "-PK2": { content: "second", sender: "u1", timestamp: 2 } };
+    const edited = await c.editChatMessage({ roomId: "r1", messageId: "-PK2", content: "new text" });
+    assert.equal(edited.previous, "second");
+    const edit = chatPosts.find((s) => s.u.endsWith("v2/inbox/messages/edit"));
+    assert.deepEqual(edit.body, { room_id: "r1", message_id: "-PK2", content: "new text" });
+
+    const deleted = await c.deleteChatMessage({ roomId: "r1", messageId: "-PK2" });
+    assert.equal(deleted.undo, null); // soft delete — nothing restores the text
+    assert.deepEqual(chatPosts.find((s) => s.u.endsWith("inbox/deleteMessage")).body, {
+      chat_id: "c1",
+      message_id: "-PK2",
+      room_id: "r1",
+    });
+
+    const reacted = await c.reactToChatMessage({ roomId: "r1", messageId: "-PK2", type: "hi_five" });
+    assert.equal(reacted.undo, "everfit chat-unreact r1 -PK2");
+    assert.deepEqual(chatPosts.find((s) => s.method === "PUT").body, {
+      target_type: "chat_message",
+      inbox_room_id: "r1",
+      inbox_message_id: "-PK2",
+      type: "hi_five",
+    });
+    await c.unreactToChatMessage({ roomId: "r1", messageId: "-PK2" });
+    assert.match(chatPosts.find((s) => s.method === "DELETE").u, /reaction\?target_type=chat_message&inbox_room_id=r1&inbox_message_id=-PK2$/);
+    await assert.rejects(c.editChatMessage({ roomId: "r1" }), /needs roomId and messageId/);
   } finally {
     globalThis.fetch = realFetch;
     globalThis.WebSocket = realWS;

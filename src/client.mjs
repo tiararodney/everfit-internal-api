@@ -1240,5 +1240,73 @@ export function createClient({ email, password, timezone, token, clientId, baseU
         note: "prepared only, nothing was sent — sending is deliberately not implemented in this client.",
       };
     },
+
+    /**
+     * Edit a chat message I sent — POST v2/inbox/messages/edit ({room_id, message_id, content}).
+     * THIS WRITES: the message gains an 'edited' marker both sides can see. To undo, edit again
+     * with the returned `previous` text. Round-trip verified 2026-12-20.
+     */
+    async editChatMessage({ roomId, messageId, content } = {}) {
+      if (!roomId || !messageId) throw new Error("editChatMessage needs roomId and messageId");
+      if (content == null || content === "") throw new Error("editChatMessage needs content");
+      const previous = (await this.getChatMessages({ roomId, limit: 100 })).messages.find((m) => m.key === messageId)?.text ?? null;
+      await send("POST", "v2/inbox/messages/edit", { room_id: roomId, message_id: messageId, content });
+      return {
+        room_id: roomId,
+        message_id: messageId,
+        edited: true,
+        previous,
+        undo: previous == null ? null : "edit again with the `previous` text to change it back",
+      };
+    },
+
+    /**
+     * Delete a chat message — POST inbox/deleteMessage ({chat_id, message_id, room_id}, the
+     * request model from the app). THIS WRITES and there is NO undo: it is a soft delete (the
+     * message stays as a 'deleted' tombstone) and the text cannot be restored. Round-trip
+     * verified 2026-12-20.
+     */
+    async deleteChatMessage({ roomId, messageId } = {}) {
+      if (!roomId || !messageId) throw new Error("deleteChatMessage needs roomId and messageId");
+      const { clientId: chatId } = await login();
+      await send("POST", "inbox/deleteMessage", { chat_id: chatId, message_id: messageId, room_id: roomId });
+      return {
+        room_id: roomId,
+        message_id: messageId,
+        deleted: true,
+        undo: null,
+        note: "soft-deleted — the message stays as a tombstone and cannot be restored",
+      };
+    },
+
+    /**
+     * React to a chat message — PUT reaction ({target_type: 'chat_message', inbox_room_id,
+     * inbox_message_id, type}). THIS WRITES: the reaction is visible to everyone in the room.
+     * Undo with unreactToChatMessage (the returned `undo` has the command). Types include like,
+     * heart, haha, star_struck, acting_cool, muscular_arm, hi_five, fire, celebration, trophy.
+     * Round-trip verified 2026-12-20.
+     */
+    async reactToChatMessage({ roomId, messageId, type = "like" } = {}) {
+      if (!roomId || !messageId) throw new Error("reactToChatMessage needs roomId and messageId");
+      await send("PUT", "reaction", {
+        target_type: "chat_message",
+        inbox_room_id: roomId,
+        inbox_message_id: messageId,
+        type,
+      });
+      return {
+        room_id: roomId,
+        message_id: messageId,
+        reaction: type,
+        undo: `everfit chat-unreact ${roomId} ${messageId}`,
+      };
+    },
+
+    /** Remove my reaction from a chat message — the undo for reactToChatMessage. */
+    async unreactToChatMessage({ roomId, messageId } = {}) {
+      if (!roomId || !messageId) throw new Error("unreactToChatMessage needs roomId and messageId");
+      await send("DELETE", `reaction?target_type=chat_message&inbox_room_id=${encodeURIComponent(roomId)}&inbox_message_id=${encodeURIComponent(messageId)}`);
+      return { room_id: roomId, message_id: messageId, reaction: null };
+    },
   };
 }

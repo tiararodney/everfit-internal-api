@@ -463,6 +463,26 @@ try {
       );
       break;
     }
+    case "chat-edit": {
+      if (args.length < 3) throw new Error("usage: chat-edit <room_id> <message_id> <new text...>");
+      out(await everfit.editChatMessage({ roomId: args[0], messageId: args[1], content: args.slice(2).join(" ") }));
+      break;
+    }
+    case "chat-delete": {
+      if (args.length < 2) throw new Error("usage: chat-delete <room_id> <message_id>  (soft delete, no undo)");
+      out(await everfit.deleteChatMessage({ roomId: args[0], messageId: args[1] }));
+      break;
+    }
+    case "chat-react": {
+      if (args.length < 2) throw new Error("usage: chat-react <room_id> <message_id> [like|heart|haha|star_struck|hi_five|fire|celebration|trophy|...]");
+      out(await everfit.reactToChatMessage({ roomId: args[0], messageId: args[1], type: args[2] ?? "like" }));
+      break;
+    }
+    case "chat-unreact": {
+      if (args.length < 2) throw new Error("usage: chat-unreact <room_id> <message_id>  (undo for chat-react)");
+      out(await everfit.unreactToChatMessage({ roomId: args[0], messageId: args[1] }));
+      break;
+    }
     case "clients": {
       out(await everfit.listClients({ q: args[0], archived: flags.has("--archived") }));
       break;
@@ -595,6 +615,8 @@ try {
           "  chat-messages [room_id] [--limit 20] [--before <message_key>]\n" +
           "  chat-compose <message> [--room <id>] [--partner <id>] [--reply <key>]\n" +
           "      prepares the send request and stops there — nothing is sent\n" +
+          "  chat-edit <room_id> <message_id> <text> | chat-delete <room_id> <message_id>\n" +
+          "  chat-react <room_id> <message_id> [type] | chat-unreact <room_id> <message_id>\n" +
           "  clients [search] [--archived]             my client roster (trainer accounts)\n" +
           "  client <client_id>                        their profile, compliance, feature toggles\n" +
           "  workouts [search]                         workout library I can assign\n" +

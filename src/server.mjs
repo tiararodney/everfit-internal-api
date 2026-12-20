@@ -364,6 +364,58 @@ server.registerTool(
 );
 
 server.registerTool(
+  "edit_chat_message",
+  {
+    description:
+      "Edit a chat message I sent. THIS WRITES — the message gains an 'edited' marker both sides " +
+      "see. Confirm the new text with me first; to undo, edit again with the returned `previous` " +
+      "text.",
+    inputSchema: {
+      room_id: z.string().describe("from list_chat_rooms"),
+      message_id: z.string().describe("the message key from read_chat_messages"),
+      content: z.string().describe("the new text"),
+    },
+  },
+  json((a) => everfit.editChatMessage({ roomId: a.room_id, messageId: a.message_id, content: a.content })),
+);
+
+server.registerTool(
+  "delete_chat_message",
+  {
+    description:
+      "Delete one of my chat messages. THIS WRITES AND HAS NO UNDO — a soft delete that leaves a " +
+      "'deleted' tombstone; the text cannot be restored. Only when I explicitly ask.",
+    inputSchema: { room_id: z.string(), message_id: z.string() },
+  },
+  json((a) => everfit.deleteChatMessage({ roomId: a.room_id, messageId: a.message_id })),
+);
+
+server.registerTool(
+  "react_to_message",
+  {
+    description:
+      "React to a chat message with an emoji (like, heart, haha, star_struck, hi_five, fire, " +
+      "celebration, trophy, ...). Visible to everyone in the room — confirm before reacting. " +
+      "Returns an undo (unreact_to_message).",
+    inputSchema: {
+      room_id: z.string(),
+      message_id: z.string(),
+      type: z.string().optional().describe("default 'like'"),
+    },
+  },
+  json((a) => everfit.reactToChatMessage({ roomId: a.room_id, messageId: a.message_id, type: a.type })),
+);
+
+server.registerTool(
+  "unreact_to_message",
+  {
+    description: "Remove my reaction from a chat message — the undo for react_to_message.",
+    inputSchema: { room_id: z.string(), message_id: z.string() },
+  },
+  json((a) => everfit.unreactToChatMessage({ roomId: a.room_id, messageId: a.message_id })),
+);
+
+server.registerTool(
   "list_clients",
   {
     description:

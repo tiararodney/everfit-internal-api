@@ -187,6 +187,10 @@ long-lived unattended install needs the password to keep working.
 | `list_chat_rooms(search?, include_archived?)` | Chat conversations (the coach chat inbox) with names, unread counts and last messages. The 1:1 chat with your coach is the `direct` room. |
 | `read_chat_messages(room_id?, limit?, before?)` | Messages of a conversation, oldest first. Defaults to your coach chat. `before` (a message `key`) pages further back. |
 | `prepare_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends nothing.** Drafts a chat message: resolves the room and returns the exact request that would post it, then stops. |
+| `edit_chat_message({room_id, message_id, content})` | **Writes.** Edits my message (adds an 'edited' marker). The output carries the `previous` text to change it back. |
+| `delete_chat_message({room_id, message_id})` | **Writes, no undo.** Soft-deletes my message to a 'deleted' tombstone. |
+| `react_to_message({room_id, message_id, type?})` | **Writes.** Emoji reaction (like, heart, hi_five, ...). Returns an `undo`. |
+| `unreact_to_message({room_id, message_id})` | Removes my reaction — the undo for `react_to_message`. |
 | `list_clients(search?, include_archived?)` | My client roster (trainer accounts). Each `client_id` feeds the `client_id` parameters elsewhere. `include_archived` lists archived clients instead of active ones. |
 | `get_client_overview(client_id)` | One client at a glance (trainer accounts): profile, training compliance (assigned vs tracked), feature toggles. |
 | `list_workouts(search?)` | Workouts in my library that I can assign (trainer accounts). |
@@ -200,8 +204,9 @@ long-lived unattended install needs the password to keep working.
 `unsave_meal`, `set_macro_goal`, `log_food`, `delete_food`, `save_food`, `log_workout`,
 `reset_workout`, `move_workout`, `cancel_workout`, `copy_workout`,
 `high_five_workout`, `rate_workout`, `assign_workout`, `unassign_workout`,
-`create_and_assign_workout`, `invite_client`
-and `delete_client` are the
+`create_and_assign_workout`, `invite_client`, `delete_client`, `edit_chat_message`,
+`delete_chat_message` and `react_to_message`
+are the
 only tools that write. Their
 descriptions tell the model to confirm details
 first and not to invent numbers, but that is a prompt,
