@@ -219,10 +219,12 @@ action, so the traffic does not show them.
   hold both a trainer and a client
   profile: `auth/login/` then returns the client profile's id, so the same credentials log in
   twice — one session per `EVERFIT_PROFILE`.
-- Logging a workout is `POST workout/v2/assignment/{aid}/track` (the app's tracking flow) — the
-  one place the API's date convention flips: `date` is the session END as **ISO**, not the usual
-  `MM-DD-YYYY` (`start_date` is ISO too; `duration` is seconds). Required-field order from the
-  400 oracle: `timezone`, then `sections` ("Exercises cannot be empty"). `sections` is the
+- Logging a workout is `POST workout/v2/assignment/{aid}/track` (the app's tracking flow). The
+  API's date conventions are a mess, verified where they flip: most endpoints want
+  `MM-DD-YYYY`; `track`'s `date`/`start_date` want full **ISO**; and the calendar endpoints
+  (`assignment/update-workout-date/{id}`, `workout/v2/assignment/{id}/copy`) want
+  **`YYYY-MM-DD`** — `MM-DD-YYYY` there answers "Invalid date". `track`'s required-field order
+  from the 400 oracle: `timezone`, then `sections` ("Exercises cannot be empty"). `sections` is the
   assignment's own `sections_target` tree with sets marked `is_completed` — ids pass through
   unchanged. `completed_note` and `rating` land on the assignment where the coach sees them.
   `POST workout/v2/assignment/{aid}/reset` is the undo (wipes the log back to `not_started`).

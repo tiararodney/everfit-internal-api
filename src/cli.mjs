@@ -211,6 +211,31 @@ try {
       out(await everfit.resetWorkout(args[0]));
       break;
     }
+    case "workout-move": {
+      if (args.length < 2) throw new Error("usage: workout-move <assignment_id> <date>");
+      out(await everfit.moveWorkout(args[0], { date: args[1] }));
+      break;
+    }
+    case "workout-cancel": {
+      if (!args[0]) throw new Error("usage: workout-cancel <assignment_id>  (no un-cancel — see output)");
+      out(await everfit.cancelWorkout(args[0]));
+      break;
+    }
+    case "workout-copy": {
+      if (!args[0] || !opts.date) throw new Error("usage: workout-copy <assignment_id> --date <date> [--client <id>]");
+      out(await everfit.copyWorkout(args[0], { date: opts.date, client: opts.client }));
+      break;
+    }
+    case "workout-highfive": {
+      if (!args[0]) throw new Error("usage: workout-highfive <assignment_id>  (a completed workout — no undo exists)");
+      out(await everfit.highFive(args[0]));
+      break;
+    }
+    case "workout-rate": {
+      if (!args[0] || !args[1]) throw new Error("usage: workout-rate <assignment_id> <1-5>");
+      out(await everfit.rateWorkout(args[0], Number(args[1])));
+      break;
+    }
     case "profile":
       out(await everfit.getProfile());
       break;
@@ -474,6 +499,8 @@ try {
           "  workout <id> [--raw] | profile\n" +
           "  workout-log <id> [--note ...] [--rating 1-5] [--duration 45] [--dry-run]\n" +
           "      logs the workout as prescribed; undo with: workout-reset <id>\n" +
+          "  workout-move <id> <date> | workout-copy <id> --date <d> [--client <id>]\n" +
+          "  workout-cancel <id> | workout-highfive <id> | workout-rate <id> <1-5>\n" +
           "  activities [search]                       list activity types you can log\n" +
           "  log <activity> --duration <min> [--start <time>] [--end <time>]\n" +
           "      [--distance 7.22km] [--hr 126] [--calories 500] [--elevation 40m]\n" +

@@ -557,6 +557,72 @@ server.registerTool(
   json((a) => everfit.resetWorkout(a.assignment_id)),
 );
 
+server.registerTool(
+  "move_workout",
+  {
+    description:
+      "Move a scheduled workout to another day (the app's reschedule). THIS WRITES — confirm the " +
+      "workout and the new date with me first. Returns an undo that moves it back.",
+    inputSchema: {
+      assignment_id: z.string().describe("from list_training_sessions"),
+      date: z.string().describe("YYYY-MM-DD, the new day"),
+    },
+  },
+  json((a) => everfit.moveWorkout(a.assignment_id, { date: a.date })),
+);
+
+server.registerTool(
+  "cancel_workout",
+  {
+    description:
+      "Cancel a workout session (the app's 'cancel workout'). THIS WRITES: it clears the " +
+      "session's schedule and any logged result, and there is NO un-cancel. Confirm with me " +
+      "first; to restore afterwards, log it again or remove the assignment.",
+    inputSchema: { assignment_id: z.string() },
+  },
+  json((a) => everfit.cancelWorkout(a.assignment_id)),
+);
+
+server.registerTool(
+  "copy_workout",
+  {
+    description:
+      "Copy a scheduled workout to another day — handy for repeating a session (the app's " +
+      "copy/paste). THIS WRITES: creates a new assignment. Confirm the source, day and client " +
+      "with me first. Returns the new assignment_id and an undo command.",
+    inputSchema: {
+      assignment_id: z.string().describe("the assignment to copy"),
+      date: z.string().describe("YYYY-MM-DD, the copy's day"),
+      client_id: z.string().optional().describe("defaults to the assignment's own client"),
+    },
+  },
+  json((a) => everfit.copyWorkout(a.assignment_id, { date: a.date, client: a.client_id })),
+);
+
+server.registerTool(
+  "high_five_workout",
+  {
+    description:
+      "High-five one of my completed workouts — a cheer the client sees on their session. Mild, " +
+      "but it is visible to them and Everfit has NO remove endpoint for it (add-once), so ask me " +
+      "before sending one. Only completed workouts take a high-five.",
+    inputSchema: { assignment_id: z.string() },
+  },
+  json((a) => everfit.highFive(a.assignment_id)),
+);
+
+server.registerTool(
+  "rate_workout",
+  {
+    description:
+      "Rate one of my completed workouts 1-5 (my coach sees it). THIS WRITES — confirm the " +
+      "rating with me first. Only completed workouts can be rated; log_workout can set the " +
+      "rating at log time instead.",
+    inputSchema: { assignment_id: z.string(), rating: z.number().int().min(1).max(5) },
+  },
+  json((a) => everfit.rateWorkout(a.assignment_id, a.rating)),
+);
+
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(realpathSync(entry)).href) {

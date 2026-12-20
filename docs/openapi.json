@@ -1977,6 +1977,179 @@
           }
         }
       }
+    },
+    "/assignment/update-workout-date/{id}": {
+      "put": {
+        "summary": "Reschedule a workout",
+        "description": "WorkoutDateRequest {date, timezone}. DATE CONVENTION: wants YYYY-MM-DD (MM-DD-YYYY answers 'Invalid date') — unlike the API's usual format. Round-trip verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "date",
+                  "timezone"
+                ],
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the moved assignment"
+          }
+        }
+      }
+    },
+    "/workout/v2/assignment/{aid}/copy": {
+      "post": {
+        "summary": "Copy a workout to another day/client",
+        "description": "{timezone, assignment, date, client} — the app's copy/paste on the calendar. `date` is YYYY-MM-DD. Creates a new assignment (undo = delete). Verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "assignment",
+                  "date"
+                ],
+                "properties": {
+                  "timezone": {
+                    "type": "string"
+                  },
+                  "assignment": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "client": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the new assignment"
+          }
+        }
+      }
+    },
+    "/workout/v2/assignment/{aid}/cancel": {
+      "put": {
+        "summary": "Cancel a workout session",
+        "description": "The app's 'cancel workout': clears the session's scheduling/tracking timestamps (start/end, duration, rating, note). Add-once, no un-cancel endpoint. Verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
+    },
+    "/assignment/{id}/high-five": {
+      "patch": {
+        "summary": "High-five a completed workout",
+        "description": "A cheer visible to the client; lands in the assignment's high_fives[]. Add-once per user and there is NO remove endpoint (DELETE .../high-five answers 404). Only takes completed assignments ('Cannot found assignment' otherwise). Verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
+    },
+    "/workout/v2/assignment/{aid}/updateResult": {
+      "put": {
+        "summary": "Rate a completed workout",
+        "description": "RatingRequest {rating: int}. Refuses un-logged assignments ('Cannot update result for non completed assignment'). Verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rating"
+                ],
+                "properties": {
+                  "rating": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the updated assignment"
+          }
+        }
+      }
     }
   },
   "components": {

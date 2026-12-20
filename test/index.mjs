@@ -1125,10 +1125,16 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     sent.push({ u, method: init.method ?? "GET", body: init.body && JSON.parse(init.body) });
-    return new Response(
-      JSON.stringify(u.endsWith("/track") ? { data: { status: 2, sections_complete: [{}] } } : { data: {} }),
-      { headers: { "content-type": "application/json" } },
-    );
+    const data = u.includes("get-assignment")
+      ? { data: { day: "12-31-2026", client: "c1", sections_target: [] } }
+      : u.endsWith("/track")
+      ? { data: { status: 2, sections_complete: [{}] } }
+      : u.includes("update-workout-date")
+      ? { data: { day: "01-06-2027" } }
+      : u.endsWith("/copy")
+      ? { data: { _id: "a3", day: "01-07-2027" } }
+      : { data: {} };
+    return new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
   };
   try {
     const c = createClient({ token: jwt({ profileId: "c1", exp: inDays(10) }), clientId: "c1", timezone: "Europe/Berlin" });
@@ -1153,6 +1159,28 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
 
     await c.resetWorkout("a1");
     assert.match(sent.find((s) => s.method === "POST" && s.u.endsWith("/reset")).u, /assignment\/a1\/reset$/);
+
+    // The lifecycle: move (its undo moves it back), copy (its undo unassigns the copy),
+    // cancel/high-five (add-once, honestly no undo), rate (completed only, hence 1-5 check).
+    const moved = await c.moveWorkout("a1", { date: "2027-01-06" });
+    assert.equal(moved.day, "01-06-2027");
+    assert.equal(moved.undo, "everfit workout-move a1 12-31-2026");
+    assert.match(sent.find((s) => s.method === "PUT" && s.u.endsWith("update-workout-date/a1")).body.date, /^\d{4}-\d{2}-\d{2}$/); // YYYY-MM-DD — this endpoint's convention
+
+    const copied = await c.copyWorkout("a1", { date: "2027-01-07" });
+    assert.equal(copied.assignment_id, "a3");
+    assert.equal(copied.undo, "everfit unassign a3");
+    const cp = sent.find((s) => s.method === "POST" && s.u.endsWith("/copy"));
+    assert.equal(cp.body.assignment, "a1");
+    assert.equal(cp.body.client, "c1"); // defaults to the assignment's own client
+
+    assert.equal((await c.cancelWorkout("a1")).undo, null); // no un-cancel exists
+    assert.equal((await c.highFive("a1")).undo, null); // add-once, no remove endpoint
+    await c.rateWorkout("a1", 3);
+    assert.deepEqual(sent.find((s) => s.method === "PUT" && s.u.endsWith("updateResult")).body, { rating: 3 });
+    await assert.rejects(c.rateWorkout("a1", 7), /1-5/);
+    await assert.rejects(c.moveWorkout("a1", {}), /needs a date/);
+    await assert.rejects(c.copyWorkout("a1"), /needs a date/);
   } finally {
     globalThis.fetch = realFetch;
   }

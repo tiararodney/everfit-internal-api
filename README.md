@@ -157,6 +157,11 @@ long-lived unattended install needs the password to keep working.
 | `get_training_session(assignment_id)` | One workout: prescribed sections/exercises/sets plus what you logged. |
 | `log_workout({assignment_id, completed_note?, rating?, duration_minutes?, start?, end?, sections?})` | **Writes.** Logs a workout I did (the app's tracking flow) — the assignment becomes `completed` and my coach sees it. Defaults to as-prescribed (every set done). Returns an `undo` command. |
 | `reset_workout(assignment_id)` | **Writes, destructive** to logged data. Wipes a session log — the undo for `log_workout`. |
+| `move_workout({assignment_id, date})` | **Writes.** Reschedules a workout. Returns an undo that moves it back. |
+| `cancel_workout(assignment_id)` | **Writes.** Cancels the session, clearing its schedule and any logged result. No un-cancel exists. |
+| `copy_workout({assignment_id, date, client_id?})` | **Writes.** Copies a workout to another day (or another client). Returns the new `assignment_id` and an `undo`. |
+| `high_five_workout(assignment_id)` | **Visible write with no undo** — Everfit has no remove endpoint. Cheer one of my completed workouts. |
+| `rate_workout({assignment_id, rating})` | **Writes.** Rates a completed workout 1-5. |
 | `get_profile()` | Your client profile (name, units, timezone, trainer). |
 | `list_activity_types(query?)` | Activity types available to `log_activity` (Run, Walk, Cycling, ...). |
 | `log_activity({activity, duration_minutes \| end, start?, distance?, avg_heart_rate?, ...})` | **Writes.** Logs a cardio session your coach can see. Returns the new `activity_id` and an `undo` command. |
@@ -183,7 +188,8 @@ long-lived unattended install needs the password to keep working.
 | `delete_client(client_id)` | **Writes, destructive.** Removes a client from the roster — the undo for `invite_client`. |
 
 `log_activity`, `log_body_metric`, `log_meal`, `remove_meal`, `log_saved_meal`, `save_meal`,
-`unsave_meal`, `log_workout`, `reset_workout`, `assign_workout`, `unassign_workout`,
+`unsave_meal`, `log_workout`, `reset_workout`, `move_workout`, `cancel_workout`, `copy_workout`,
+`high_five_workout`, `rate_workout`, `assign_workout`, `unassign_workout`,
 `create_and_assign_workout`, `invite_client`
 and `delete_client` are the
 only tools that write. Their
@@ -209,6 +215,8 @@ everfit days [start] [end]             # raw day-by-day payload, includes rest d
 everfit workout <assignment_id>        # one workout, flattened
 everfit workout-log <assignment_id> [--note ...] [--rating 1-5] [--duration 45] [--dry-run]
 everfit workout-reset <assignment_id>   # the undo for workout-log
+everfit workout-move <id> <date> | workout-copy <id> --date <d> [--client <id>]
+everfit workout-cancel <id> | workout-highfive <id> | workout-rate <id> <1-5>
 everfit workout <assignment_id> --raw  # untouched API payload
 everfit profile
 everfit get <path> [k=v ...]           # any endpoint, e.g. get habits/client-today

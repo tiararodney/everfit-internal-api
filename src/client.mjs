@@ -177,6 +177,16 @@ export function summarizeChatMessage(key, m) {
 
 const isoTime = (ms) => (ms == null ? null : new Date(ms).toISOString());
 
+/**
+ * The inverse of mdy(): the calendar endpoints (update-workout-date, assignment/copy) want
+ * YYYY-MM-DD — unlike the rest of the API's MM-DD-YYYY. Accepts either, defaults to today.
+ */
+function ymd(input) {
+  if (!input) return new Date().toISOString().slice(0, 10);
+  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(input);
+  return m ? `${m[3]}-${m[1]}-${m[2]}` : input;
+}
+
 export function decodeToken(jwt) {
   try {
     // atob, not Buffer, so this file stays runtime-agnostic (Hermes/RN, browsers, Workers, Deno).
@@ -662,6 +672,105 @@ export function createClient({ email, password, timezone, token, clientId, baseU
       if (!assignmentId) throw new Error("resetWorkout needs an assignment id");
       await send("POST", `workout/v2/assignment/${assignmentId}/reset`);
       return { assignment_id: assignmentId, logged: false };
+    },
+
+    /**
+     * Move a scheduled workout to another day — PUT assignment/update-workout-date/{id}.
+     * Round-trip verified 2026-12-20; the undo moves it back (both commands are in the output).
+     * Takes YYYY-MM-DD or MM-DD-YYYY (the endpoint itself wants YYYY-MM-DD — one of the API's
+     * inconsistent date conventions).
+     *
+     * @param {object} o
+     * @param {string} o.assignmentId
+     * @param {string} o.date  the new day
+     */
+    async moveWorkout(assignmentId, { date } = {}) {
+      if (!assignmentId) throw new Error("moveWorkout needs an assignment id");
+      if (!date) throw new Error("moveWorkout needs a date");
+      const before = await this.getTrainingSession(assignmentId, { raw: true });
+      const res = await send("PUT", `assignment/update-workout-date/${assignmentId}`, { date: ymd(date), timezone: tz });
+      const a = res.data ?? res;
+      return {
+        assignment_id: assignmentId,
+        day: a.day ?? ymd(date),
+        undo: `everfit workout-move ${assignmentId} ${before.day}`,
+      };
+    },
+
+    /**
+     * Cancel a workout session — PUT workout/v2/assignment/{aid}/cancel, the app's "cancel
+     * workout" flow. THIS WRITES: it clears the session's scheduling/tracking timestamps (start,
+     * end, duration, rating, note). Add-once, and there is no un-cancel endpoint: to restore, log
+     * it again (logWorkout) or remove it entirely (unassignWorkout). Round-trip verified
+     * 2026-12-20.
+     */
+    async cancelWorkout(assignmentId) {
+      if (!assignmentId) throw new Error("cancelWorkout needs an assignment id");
+      await send("PUT", `workout/v2/assignment/${assignmentId}/cancel`);
+      return {
+        assignment_id: assignmentId,
+        cancelled: true,
+        undo: null,
+        note: "no un-cancel endpoint — log again with workout-log, or remove it with unassign",
+      };
+    },
+
+    /**
+     * Copy a scheduled workout to another day (or another of my clients) — POST
+     * workout/v2/assignment/{id}/copy. THIS WRITES: creates a new assignment. Undo with
+     * unassignWorkout (the returned `undo` has the command). Round-trip verified 2026-12-20.
+     *
+     * @param {object} o
+     * @param {string} o.assignmentId  the assignment to copy
+     * @param {string} o.date          YYYY-MM-DD or MM-DD-YYYY, the copy's day
+     * @param {string} [o.client]      client id; defaults to the assignment's own client
+     */
+    async copyWorkout(assignmentId, { date, client } = {}) {
+      if (!assignmentId) throw new Error("copyWorkout needs an assignment id");
+      if (!date) throw new Error("copyWorkout needs a date");
+      const source = await this.getTrainingSession(assignmentId, { raw: true });
+      const res = await send("POST", `workout/v2/assignment/${assignmentId}/copy`, {
+        timezone: tz,
+        assignment: assignmentId,
+        date: ymd(date),
+        client: client ?? source.client,
+      });
+      const a = res.data ?? res;
+      return {
+        assignment_id: a._id,
+        day: a.day ?? ymd(date),
+        copied_from: assignmentId,
+        undo: `everfit unassign ${a._id}`,
+      };
+    },
+
+    /**
+     * High-five a completed workout — PATCH assignment/{id}/high-five. A cheer the client sees on
+     * their session. Add-once per user and there is NO remove endpoint (verified 404,
+     * 2026-12-20), so this one comes without an undo. Only logged (completed) assignments take
+     * one — a scheduled one answers "Cannot found assignment".
+     */
+    async highFive(assignmentId) {
+      if (!assignmentId) throw new Error("highFive needs an assignment id");
+      await send("PATCH", `assignment/${assignmentId}/high-five`);
+      return {
+        assignment_id: assignmentId,
+        high_fived: true,
+        undo: null,
+        note: "high-fives are add-once — Everfit has no remove endpoint for them",
+      };
+    },
+
+    /**
+     * Rate a completed workout — PUT workout/v2/assignment/{id}/updateResult. Only logged
+     * (completed) assignments take a rating (a scheduled one answers "Cannot update result for
+     * non completed assignment"); logWorkout can set it at log time instead.
+     */
+    async rateWorkout(assignmentId, rating) {
+      if (!assignmentId) throw new Error("rateWorkout needs an assignment id");
+      if (!(rating >= 1 && rating <= 5)) throw new Error("rating must be 1-5");
+      await send("PUT", `workout/v2/assignment/${assignmentId}/updateResult`, { rating });
+      return { assignment_id: assignmentId, rating };
     },
 
     /**
