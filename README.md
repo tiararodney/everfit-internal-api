@@ -176,11 +176,13 @@ long-lived unattended install needs the password to keep working.
 | `list_workouts(search?)` | Workouts in my library that I can assign (trainer accounts). |
 | `assign_workout({workout_id, client_id, date?})` | **Writes.** Puts a workout on a client's calendar — they see it. Returns the new `assignment_id` and an `undo` command. |
 | `unassign_workout(assignment_id)` | **Writes.** Removes an assigned workout — the undo for `assign_workout`. |
+| `create_and_assign_workout({client_id, title, description?, date?, sections})` | **Writes.** Composes a workout and puts it on a client's calendar in one step. Sections mirror `get_training_session`'s prescribed shape. Returns the `assignment_id` and an `undo` command. |
 | `invite_client({first_name, last_name, email, client_type?, send_mail?})` | **Writes.** Creates a client record and emails them an invitation (unless `send_mail: false`). Returns the `client_id` and an `undo` command. |
 | `delete_client(client_id)` | **Writes, destructive.** Removes a client from the roster — the undo for `invite_client`. |
 
 `log_activity`, `log_body_metric`, `log_meal`, `remove_meal`, `log_saved_meal`, `save_meal`,
-`unsave_meal`, `assign_workout`, `unassign_workout`, `invite_client` and `delete_client` are the
+`unsave_meal`, `assign_workout`, `unassign_workout`, `create_and_assign_workout`, `invite_client`
+and `delete_client` are the
 only tools that write. Their
 descriptions tell the model to confirm details
 first and not to invent numbers, but that is a prompt,
@@ -281,6 +283,10 @@ everfit assign <workout_id> --client <id> [--date YYYY-MM-DD] [--dry-run]
 everfit unassign <assignment_id>           # the undo for assign
 everfit invite <first> <last> <email> [--type Online|In-Person] [--no-mail] [--dry-run]
 everfit delete-client <client_id>          # the undo for invite
+everfit assign-new <spec.json> --client <id> [--date ...] [--dry-run]
+      # compose a workout and assign it; spec = {title, description?, sections}
+      # sections are get_training_session's prescribed shape — sets take
+      # {reps: "4-6", weight: "100kg"} style, and units resolve against the catalog
 ```
 
 - `client`'s compliance block is the "are they keeping up" glance: assigned vs. tracked

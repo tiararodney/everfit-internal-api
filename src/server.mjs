@@ -466,6 +466,48 @@ server.registerTool(
   json((a) => everfit.removeClient(a.client_id)),
 );
 
+server.registerTool(
+  "create_and_assign_workout",
+  {
+    description:
+      "Compose a workout and put it on a client's calendar in one step (trainer accounts). THIS " +
+      "WRITES REAL DATA the client sees — confirm the client, date, title and the workout content " +
+      "with me before calling. Sections mirror get_training_session's prescribed shape; exercise " +
+      "ids come from an existing workout (get_training_session's raw output or `workout --raw`). " +
+      "Returns the assignment_id and an undo command.",
+    inputSchema: {
+      client_id: z.string().describe("from list_clients"),
+      title: z.string(),
+      description: z.string().optional(),
+      date: z.string().optional().describe("YYYY-MM-DD, default today"),
+      sections: z
+        .array(
+          z.object({
+            title: z.string().optional(),
+            type: z.string().optional().describe("e.g. 'warm_up', 'workout', 'cool_down'"),
+            format: z.string().optional().describe("e.g. 'regular', 'amrap'"),
+            note: z.string().optional(),
+            exercises: z.array(
+              z.object({
+                exercise: z.string().describe("exercise id from an existing workout"),
+                tempo: z.string().optional(),
+                each_side: z.boolean().optional(),
+                note: z.string().optional(),
+                sets: z
+                  .array(z.any())
+                  .describe("e.g. [{reps: '4-6', weight: '100kg', rpe: '8', rest: '120'}]"),
+              }),
+            ),
+          }),
+        )
+        .describe("the workout's sections"),
+    },
+  },
+  json((a) =>
+    everfit.addAssignment({ client: a.client_id, title: a.title, description: a.description, date: a.date, sections: a.sections }),
+  ),
+);
+
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(realpathSync(entry)).href) {

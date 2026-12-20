@@ -9,6 +9,60 @@
 
 const isoTime = (ms) => (ms == null ? null : new Date(ms).toISOString());
 
+// Wire set fields are value objects ({reps: {value: "4-6"}}). Accept the read-side shape as-is,
+// plain values, and "100kg"-style weights. The unit suffix resolves to the catalog's full unit
+// document: the server 500s on a partial set_unit like {title: "kg"} — the read side always
+// carries the whole document, so the write side must too.
+function builderSet({ weight, ...rest }, units = []) {
+  const out = {};
+  for (const [k, v] of Object.entries(rest)) {
+    if (v == null) continue;
+    out[k] = k === "is_completed" ? Boolean(v) : typeof v === "object" ? v : { value: String(v) };
+  }
+  if (weight != null) {
+    if (typeof weight === "object") out.weight = weight;
+    else {
+      const m = /^\s*(-?[\d.]+)\s*([a-zA-Z]*)\s*$/.exec(String(weight));
+      const suffix = m?.[2]?.toLowerCase() ?? "";
+      const unit = suffix ? units.find((u) => u.unique_code?.toLowerCase() === suffix || u.title?.toLowerCase() === suffix || u.name?.toLowerCase() === suffix) : null;
+      if (suffix && !unit) {
+        throw new Error(`unknown weight unit "${m[2]}" — one of: ${[...new Set(units.map((u) => u.unique_code))].join(", ")}`);
+      }
+      out.weight = { value: m ? m[1] : String(weight), ...(unit ? { set_unit: unit } : {}) };
+    }
+  }
+  return out;
+}
+
+// Friendly sections mirror the read side's shape; this maps them onto the builder tree
+// (sections_target[].exercises[].supersets[] — one superset per exercise).
+function builderSection(sec, units) {
+  return {
+    title: sec.title ?? "",
+    ...(sec.type ? { type: sec.type } : {}),
+    ...(sec.format ? { format: sec.format } : {}),
+    note: sec.note ?? "",
+    ...(sec.round != null ? { round: sec.round } : {}),
+    ...(sec.time != null ? { time: sec.time } : {}),
+    exercises: (sec.exercises ?? []).map((ex) => ({
+      supersets: [
+        {
+          exercise: ex.exercise,
+          tempo: ex.tempo ?? null,
+          each_side: Boolean(ex.each_side),
+          note: ex.note ?? "",
+          // exercise_instance is REQUIRED — a superset without it is silently dropped by the
+          // server (no error, the exercise just comes back empty). The instance carries the
+          // exercise id and its display title.
+          exercise_instance: ex.exercise_instance ?? { exercise: ex.exercise, title: ex.exercise_title ?? "" },
+          alternatives: ex.alternatives ?? [],
+          training_sets: (ex.sets ?? []).map((s) => builderSet(s, units)),
+        },
+      ],
+    })),
+  };
+}
+
 /** One client as the coach sees them (trainer/v2/clients_mobile_list and friends). */
 export function summarizeClient(c) {
   return {
@@ -26,7 +80,7 @@ export function summarizeClient(c) {
 /**
  * @param {object} core the createClient() closure: its get/send/login
  */
-export function createCoachApi({ get, send }) {
+export function createCoachApi({ get, send, login, mdy }) {
   return {
     /**
      * My clients (the roster) — GET trainer/v2/clients_mobile_list.
@@ -122,11 +176,78 @@ export function createCoachApi({ get, send }) {
       };
     },
 
-    /** Remove an assigned workout from a client's calendar — the undo for assignWorkout. */
+    /**
+     * Remove an assigned workout from a client's calendar — the undo for assignWorkout and
+     * addAssignment (the workout a builder assignment carries lives inside it, so this removes
+     * the whole thing).
+     */
     async unassignWorkout(assignmentId) {
       if (!assignmentId) throw new Error("unassignWorkout needs an assignment id");
       await send("DELETE", `workout/v2/assignment/${assignmentId}/delete`);
       return { assignment_id: assignmentId, removed: true };
+    },
+
+    /**
+     * Unit categories with the full unit documents that sets carry as set_unit —
+     * GET unit/category/list. For composing workouts (addAssignment resolves weight suffixes
+     * against this automatically).
+     */
+    async listUnits() {
+      const cats = await get("unit/category/list");
+      return (cats.data ?? cats).map((cat) => ({
+        category: cat.name ?? cat.unique_code,
+        default_unit: cat.default_unit?.unique_code ?? null,
+        units: (cat.units ?? []).map((u) => ({ code: u.unique_code, title: u.title ?? u.name, id: u._id })),
+      }));
+    },
+
+    /**
+     * Compose a workout and assign it in one POST — workout/v2/assignment/add, the app's
+     * workout builder. THIS WRITES: the client sees the workout on their calendar. Round-trip
+     * verified 2026-12-20 (sections survive read-back intact); undo with unassignWorkout — the
+     * returned `undo` field has the command.
+     *
+     * Sections mirror the read side's shape. Exercise ids come from an existing workout's detail
+     * (sections[].exercises[].supersets[].exercise) — there is no exercise-search endpoint here
+     * yet. Sets accept plain values ({reps: "4-6", weight: "100kg", rpe: "8", rest: "120"}) or the
+     * read side's value objects; a weight unit suffix resolves against the unit catalog
+     * (listUnits) to the full document the wire requires.
+     *
+     * @param {object} a
+     * @param {string} a.client       client id from listClients
+     * @param {string} a.title
+     * @param {Array}  a.sections     [{title?, type?, format?, note?, round?, time?,
+     *                                 exercises: [{exercise, tempo?, each_side?, note?, sets: [...]}]}]
+     * @param {string} [a.description]
+     * @param {string} [a.date]       YYYY-MM-DD or MM-DD-YYYY; defaults to today
+     */
+    async addAssignment({ client, title, description, sections = [], date } = {}) {
+      if (!client) throw new Error("addAssignment needs a client id — see listClients");
+      if (!title) throw new Error("addAssignment needs a title");
+      if (!sections.length) throw new Error("addAssignment needs at least one section with exercises");
+      // Only fetch the catalog when a set actually carries a unit suffix.
+      const needsUnits = sections.some((s) => (s.exercises ?? []).some((e) => (e.sets ?? []).some((set) => typeof set.weight === "string" && /[a-zA-Z]/.test(set.weight))));
+      const cats = needsUnits ? (await get("unit/category/list")).data ?? [] : [];
+      const units = cats.flatMap((cat) => cat.units ?? []);
+      const body = {
+        title,
+        description: description ?? "",
+        day: mdy(date),
+        author: (await login()).clientId,
+        share: 0,
+        client,
+        sections_target: sections.map((s) => builderSection(s, units)),
+      };
+      const res = await send("POST", "workout/v2/assignment/add", body);
+      const a = res.data ?? res;
+      return {
+        assignment_id: a._id,
+        day: a.day ?? body.day,
+        client_id: client,
+        title,
+        sections: sections.length,
+        undo: `everfit unassign ${a._id}`,
+      };
     },
 
     /**

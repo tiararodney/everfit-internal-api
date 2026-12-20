@@ -811,7 +811,7 @@ export function createClient({ email, password, timezone, token, clientId, baseU
 
     // Coach-side methods (trainer accounts only): listClients, getClientProfile,
     // getClientCompliance, getClientFeatures, searchClients — see coach.mjs.
-    ...createCoachApi({ get, send }),
+    ...createCoachApi({ get, send, login, mdy }),
 
     /**
      * Chat conversations (the inbox the coach chat lives in) — GET v2/inbox/rooms.

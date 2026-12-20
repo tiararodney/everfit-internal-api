@@ -17,6 +17,7 @@
 //   node cli.mjs get <path> [k=v ...]        any endpoint, e.g. get habits/client-today
 // Env (EVERFIT_EMAIL/PASSWORD, EVERFIT_TOKEN) overrides the stored session.
 import { createInterface } from "node:readline";
+import { readFileSync } from "node:fs";
 import { Writable } from "node:stream";
 import { createClient, decodeToken } from "./client.mjs";
 import APPS from "./apps.json" with { type: "json" };
@@ -398,6 +399,32 @@ try {
       out(await everfit.removeClient(args[0]));
       break;
     }
+    case "assign-new": {
+      // The spec is a JSON file: {title, description?, sections: [...]} — the sections shape is
+      // the same as `workout --raw` reads back, so a workout can be edited into a spec by hand.
+      if (!args[0]) throw new Error("usage: assign-new <spec.json> --client <client_id> [--date YYYY-MM-DD] [--dry-run]");
+      if (!opts.client) throw new Error("assign-new needs --client <client_id>  (ids from clients)");
+      const spec = JSON.parse(readFileSync(args[0], "utf8"));
+      if (flags.has("--dry-run")) {
+        out({
+          method: "POST",
+          path: "workout/v2/assignment/add",
+          body: { ...spec, client: opts.client, day: opts.date },
+          note: "sections_target would be mapped from spec.sections",
+        });
+        break;
+      }
+      out(
+        await everfit.addAssignment({
+          client: opts.client,
+          date: opts.date,
+          title: spec.title,
+          description: spec.description,
+          sections: spec.sections,
+        }),
+      );
+      break;
+    }
     case "get": {
       if (!args[0]) throw new Error("usage: get <path> [k=v ...]");
       const params = Object.fromEntries(args.slice(1).map((p) => p.split(/=(.*)/s).slice(0, 2)));
@@ -439,6 +466,8 @@ try {
           "  unassign <assignment_id>                  undo an assign\n" +
           "  invite <first> <last> <email> [--type ...] [--no-mail] [--dry-run]\n" +
           "  delete-client <client_id>                 undo an invite\n" +
+          "  assign-new <spec.json> --client <id> [--date ...] [--dry-run]\n" +
+          "      compose a workout and assign it in one go; spec = {title, sections}\n" +
           "  get <path> [k=v ...]                      any endpoint",
       );
       process.exit(1);

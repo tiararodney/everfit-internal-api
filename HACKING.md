@@ -206,8 +206,16 @@ action, so the traffic does not show them.
   workout/v2/assign` takes exactly `{workout, client, date, timezone}` (mapped field-by-field via
   the 400 validation oracle with nonexistent ids, then trusted only after a create-and-delete
   round trip — `DELETE workout/v2/assignment/{aid}/delete` is the undo; verified 2026-12-20). The
-  richer write (`POST workout/v2/assignment/add` — create a workout *and* assign it) and
-  `POST trainer/invite` (whose body wants a `clientInfo` object) still need the decompile's
-  `com/everfit/coach_data/request/` models. An account may hold both a trainer and a client
+  richer write `POST workout/v2/assignment/add` (create a workout *and* assign it) and
+  `POST trainer/invite` are decoded too (models in `com/everfit/coach_data/request/`) and both
+  round-trip verified. Two traps in the builder: a superset without `exercise_instance`
+  (`{exercise: <id>, title}`) is SILENTLY DROPPED — no error, the exercise just comes back empty
+  — and `training_sets[].weight.set_unit` must be the FULL unit document from `GET
+  unit/category/list`; a partial one like `{title: "kg"}` makes the server 500. Invite's body is
+  `{client_info: {first_name, last_name, email, client_type}, send_mail}` (the server error text
+  says 'clientInfo' but the wire key is `client_info`), and its delete is two-step: an active
+  client must be archived (`POST v3/client-management/archive-clients {clients: [id]}`) before
+  `POST trainer/client/delete {clients: [id]}` — a direct delete answers 406. An account may
+  hold both a trainer and a client
   profile: `auth/login/` then returns the client profile's id, so the same credentials log in
   twice — one session per `EVERFIT_PROFILE`.

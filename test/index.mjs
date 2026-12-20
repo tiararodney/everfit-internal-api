@@ -991,6 +991,10 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
       ? { data: { _id: "a1", day: "12-28-2026" } }
       : u.endsWith("trainer/invite")
       ? { data: { _id: "c2", full_name: "API Smoke", email: "api-smoke@example.com" } }
+      : u.endsWith("workout/v2/assignment/add")
+      ? { data: { _id: "a2", day: "12-29-2026" } }
+      : u.includes("unit/category/list")
+      ? { data: [{ name: "Weight", unique_code: "weight", default_unit: { unique_code: "kg" }, units: [{ _id: "u-kg", unique_code: "kg", title: "kg", name: "Kilogram" }, { _id: "u-lb", unique_code: "lb", title: "lb", name: "Pound" }] }] }
       : u.includes("list_mobile")
       ? { data: [{ _id: "w1", title: "Lower Body" }], total: 1 }
       : u.includes("assignments/mobile")
@@ -1057,6 +1061,46 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
     assert.deepEqual(steps[0].body, { clients: ["c2"] });
     assert.match(steps[1].u, /trainer\/client\/delete$/);
     assert.deepEqual(steps[1].body, { clients: ["c2"] });
+
+    // The builder: friendly sections map onto sections_target[].exercises[].supersets[], sets
+    // become value objects ("100kg" splits into value + set_unit), and the undo is the plain
+    // assignment delete — the workout a builder assignment carries lives inside it.
+    const built = await c.addAssignment({
+      client: "c1",
+      title: "Test WOD",
+      date: "2026-12-29",
+      sections: [
+        {
+          title: "Main",
+          type: "workout",
+          format: "regular",
+          exercises: [{ exercise: "ex1", sets: [{ reps: "4-6", weight: "100kg" }, { reps: 5, is_completed: true }] }],
+        },
+      ],
+    });
+    assert.equal(built.assignment_id, "a2");
+    assert.equal(built.undo, "everfit unassign a2");
+    const add = sent.find((s) => s.method === "POST" && s.u.endsWith("workout/v2/assignment/add"));
+    assert.equal(add.body.day, "12-29-2026"); // YYYY-MM-DD in, the API's MM-DD-YYYY out
+    assert.equal(add.body.author, "t1"); // the logged-in trainer
+    assert.equal(add.body.share, 0);
+    const ss = add.body.sections_target[0].exercises[0].supersets[0];
+    assert.equal(ss.exercise, "ex1");
+    // exercise_instance is required by the wire (a superset without it is silently dropped).
+    assert.deepEqual(ss.exercise_instance, { exercise: "ex1", title: "" });
+    // "100kg" splits into value + the catalog's FULL unit document — a partial set_unit like
+    // {title: "kg"} makes the server 500.
+    assert.deepEqual(ss.training_sets[0], {
+      reps: { value: "4-6" },
+      weight: { value: "100", set_unit: { _id: "u-kg", unique_code: "kg", title: "kg", name: "Kilogram" } },
+    });
+    assert.deepEqual(ss.training_sets[1], { reps: { value: "5" }, is_completed: true });
+    await assert.rejects(
+      c.addAssignment({ client: "c1", title: "x", sections: [{ exercises: [{ exercise: "ex1", sets: [{ weight: "100stone" }] }] }] }),
+      /unknown weight unit/,
+    );
+    await assert.rejects(c.addAssignment({ client: "c1", title: "x" }), /at least one section/);
+    await assert.rejects(c.addAssignment({ title: "x", sections: [{}] }), /needs a client id/);
   } finally {
     globalThis.fetch = realFetch;
   }
