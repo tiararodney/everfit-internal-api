@@ -32,9 +32,15 @@ export function readSession(path = sessionPath()) {
  * with --save-password, the password too — so permissions are part of the contract, not a nicety.
  */
 export function writeSession(session, path = sessionPath()) {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, JSON.stringify(session, null, 2) + "\n", { mode: 0o600 });
-  chmodSync(path, 0o600); // writeFileSync leaves an existing file's mode alone
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeFileSync(path, JSON.stringify(session, null, 2) + "\n", { mode: 0o600 });
+    chmodSync(path, 0o600); // writeFileSync leaves an existing file's mode alone
+  } catch (e) {
+    // A homedir that resolves somewhere unwriteable (sudo, containers, odd $HOME) is the usual
+    // cause. Say how to put the session elsewhere instead of leaking a bare EACCES.
+    throw new Error(`cannot write the session to ${path}: ${e.message}\n  Set EVERFIT_STATE_DIR to a directory you own, e.g.:\n    EVERFIT_STATE_DIR=$HOME/.config/everfit everfit login`);
+  }
   return path;
 }
 
