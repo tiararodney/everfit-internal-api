@@ -977,6 +977,30 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
     await c.unreactToChatMessage({ roomId: "r1", messageId: "-PK2" });
     assert.match(chatPosts.find((s) => s.method === "DELETE").u, /reaction\?target_type=chat_message&inbox_room_id=r1&inbox_message_id=-PK2$/);
     await assert.rejects(c.editChatMessage({ roomId: "r1" }), /needs roomId and messageId/);
+
+    // sendChatMessage composes through composeChatMessage and then POSTs it — the one method
+    // that crosses the line (round-trip verified live 2026-12-20). Its undo is the soft delete.
+    globalThis.WebSocket = realWS; // send goes over REST, no firebase read needed
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      chatPosts.push({ u, method: init.method ?? "GET", body: init.body && JSON.parse(init.body) });
+      if (u.includes("v2/inbox/rooms"))
+        return new Response(JSON.stringify({ data: { total: 1, data: [{ room_id: "r1", type: "direct", room_name: "Coach" }] } }), {
+          headers: { "content-type": "application/json" },
+        });
+      return new Response(JSON.stringify({ data: { message_id: "-PK9", room_id: "r1", content: "hello there" } }), {
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const sentMsg = await c.sendChatMessage({ message: "hello there", roomId: "r1" });
+    assert.deepEqual(
+      { room_id: sentMsg.room_id, message_id: sentMsg.message_id, sent: sentMsg.sent },
+      { room_id: "r1", message_id: "-PK9", sent: true },
+    );
+    assert.equal(sentMsg.undo, "everfit chat-delete r1 -PK9");
+    const post = chatPosts.find((s) => s.method === "POST" && s.u.endsWith("v2/inbox/messages"));
+    assert.deepEqual(post.body, { room_id: "r1", message: "hello there" });
+    await assert.rejects(c.sendChatMessage({ message: "  " }), /non-empty message/);
   } finally {
     globalThis.fetch = realFetch;
     globalThis.WebSocket = realWS;

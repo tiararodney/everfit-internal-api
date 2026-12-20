@@ -346,8 +346,7 @@ server.registerTool(
     description:
       "Draft a chat message to my coach: resolves the conversation and returns the exact request " +
       "that would post it — and STOPS THERE. It never sends anything and creates no data, so it " +
-      "is safe to call while we polish the wording. Delivering the message is not implemented " +
-      "yet; show me the prepared text and wait for me to decide how to send it.",
+      "is safe to call while we polish the wording. To actually deliver it, use send_chat_message.",
     inputSchema: {
       message: z.string().describe("the message text"),
       room_id: z.string().optional().describe("target room from list_chat_rooms; defaults to my coach chat"),
@@ -361,6 +360,24 @@ server.registerTool(
   json((a) =>
     everfit.composeChatMessage({ message: a.message, roomId: a.room_id, partnerId: a.partner_id, replyTo: a.reply_to }),
   ),
+);
+
+server.registerTool(
+  "send_chat_message",
+  {
+    description:
+      "Send a chat message (to my coach, or wherever I say). THIS SENDS — the other side sees " +
+      "it, it is not a draft. Confirm the exact text and recipient with me before calling, every " +
+      "time. The undo soft-deletes to a 'deleted' tombstone (visible), so getting it right the " +
+      "first time matters. Defaults to my coach chat when no room is given.",
+    inputSchema: {
+      message: z.string(),
+      room_id: z.string().optional().describe("from list_chat_rooms; defaults to my coach chat"),
+      partner_id: z.string().optional().describe("profile id — a first message creates the conversation"),
+      reply_to: z.string().optional().describe("message key to quote"),
+    },
+  },
+  json((a) => everfit.sendChatMessage({ message: a.message, roomId: a.room_id, partnerId: a.partner_id, replyTo: a.reply_to })),
 );
 
 server.registerTool(

@@ -1265,7 +1265,7 @@
     "/v2/inbox/messages": {
       "post": {
         "summary": "Send a chat message to an existing room",
-        "description": "The app's MessageRequest. The text field is `message` (not `content` — that is what messages carry when read back from Firebase). Optional: `reply_message_id` to quote, single-media fields (attachment, attachment_type, attachment_id, attachment_duration, attachment_amplitude, attachment_width, attachment_height, attachment_source), `attachments` for multiple files, `preview`/`show_link_preview` for link previews. NOT exercised by this client — sending is deliberately not implemented; the schema comes from the Android app's MessageRequest (see HACKING.md).",
+        "description": "The app's MessageRequest. The text field is `message` (not `content` — that is what messages carry when read back from Firebase). Optional: `reply_message_id` to quote, single-media fields (attachment, attachment_type, attachment_id, attachment_duration, attachment_amplitude, attachment_width, attachment_height, attachment_source), `attachments` for multiple files, `preview`/`show_link_preview` for link previews. The response is the message with its `message_id` (the Firebase push key). VERIFIED round trip 2026-12-20: send, read back, soft-delete.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1341,7 +1341,7 @@
     "/inbox/v2/sendMessage": {
       "post": {
         "summary": "First message to a person — creates the conversation",
-        "description": "Same MessageRequest body as /v2/inbox/messages, but with `chat_id` (the partner's profile id) instead of `room_id`. Creating the direct room is a side effect. NOT exercised by this client — sending is deliberately not implemented.",
+        "description": "Same MessageRequest body as /v2/inbox/messages but with `chat_id` (the partner's profile id) instead of `room_id`. Creating the direct room is a side effect. BUSINESS RULE (2026-12-20): the API refuses to message a client who has not joined yet — 'You cannot message this client type' — so a live create could not be exercised (every joined client already had a room); the schema comes from the app's MessageRequest model.",
         "requestBody": {
           "required": true,
           "content": {

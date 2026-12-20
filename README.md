@@ -195,6 +195,7 @@ long-lived unattended install needs the password to keep working.
 | `list_chat_rooms(search?, include_archived?)` | Chat conversations (the coach chat inbox) with names, unread counts and last messages. The 1:1 chat with your coach is the `direct` room. |
 | `read_chat_messages(room_id?, limit?, before?)` | Messages of a conversation, oldest first. Defaults to your coach chat. `before` (a message `key`) pages further back. |
 | `prepare_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends nothing.** Drafts a chat message: resolves the room and returns the exact request that would post it, then stops. |
+| `send_chat_message({message, room_id?, partner_id?, reply_to?})` | **Sends.** The real thing — the other side sees it. Defaults to my coach chat. Returns an `undo` that soft-deletes to a visible tombstone. |
 | `edit_chat_message({room_id, message_id, content})` | **Writes.** Edits my message (adds an 'edited' marker). The output carries the `previous` text to change it back. |
 | `delete_chat_message({room_id, message_id})` | **Writes, no undo.** Soft-deletes my message to a 'deleted' tombstone. |
 | `react_to_message({room_id, message_id, type?})` | **Writes.** Emoji reaction (like, heart, hi_five, ...). Returns an `undo`. |
@@ -214,8 +215,8 @@ long-lived unattended install needs the password to keep working.
 `high_five_workout`, `rate_workout`, `assign_workout`, `unassign_workout`,
 `create_and_assign_workout`, `invite_client`, `delete_client`, `edit_chat_message`,
 `delete_chat_message`, `react_to_message`, `create_workout`, `delete_library_workout`,
-`save_workout_to_library`, `set_client_feature`, `set_client_note`, `clear_client_note` and
-`resend_invite`
+`save_workout_to_library`, `set_client_feature`, `set_client_note`, `clear_client_note`,
+`resend_invite` and `send_chat_message`
 are the
 only tools that write. Their
 descriptions tell the model to confirm details
@@ -225,9 +226,10 @@ permanent: remove a mistaken activity with `everfit delete-activity <id>` and a 
 `remove_meal` (both return the exact undo command). Drop the write-tool registrations from
 `src/server.mjs` if you want a strictly read-only server.
 
-Chat is read-mostly by construction: `prepare_chat_message` stops before the POST and nothing in
-this package can send a message, so no agent can talk to your coach through it — yet. The day that
-changes, that send becomes a write tool like the others.
+Chat is now a full write surface: `send_chat_message` delivers (confirmed with me first, every
+ time — the descriptions say so), `prepare_chat_message` stays as the free-to-call dry run, and
+ `edit_chat_message`/`delete_chat_message`/`react_to_message` manage what is already there. The
+ delete is a visible tombstone, so the undo of a send is honest about its limits.
 
 ## CLI
 
@@ -299,13 +301,18 @@ everfit meal-log-saved <template_id> [--servings 2] [--category lunch] [--day ..
 ```bash
 everfit chat-rooms [search] [--archived]  # conversations with previews of the last message
 everfit chat-messages [room_id] [--limit 20] [--before <message_key>]
-everfit chat-compose "see you monday" [--room <id>] [--partner <id>] [--reply <key>]
+everfit chat-compose "see you monday" [--room <id>]   # dry run: prints the request
+everfit chat-send "see you monday" [--room <id>]      # sends it — they see it
+everfit chat-edit <room_id> <message_id> <text>
+everfit chat-delete <room_id> <message_id>            # soft-delete tombstone, no restore
+everfit chat-react <room_id> <message_id> [type] | chat-unreact <room_id> <message_id>
 ```
 
 - `chat-messages` defaults to the coach chat (the `direct` room) and returns messages oldest
   first. Pass a message's `key` as `--before` to page further back through history.
 - `chat-compose` **sends nothing**: it prints the exact request the app would post and stops.
-  Sending a message is deliberately not implemented.
+  `chat-send` is the one that delivers — its undo soft-deletes to a visible 'deleted' tombstone,
+  so it is worth getting the text right first.
 - Chat history lives in Firebase, not in the Everfit REST API — `chat-messages` therefore needs a
   runtime with a global `WebSocket` (Node ≥ 22, browsers, React Native).
 

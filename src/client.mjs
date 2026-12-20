@@ -1194,7 +1194,8 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     /**
      * The write path up until actually sending: resolve the room and build the exact request the
      * app would POST — then stop. NOTHING IS SENT and no data is created anywhere, so this is
-     * safe to call freely; sending stays a deliberate future step.
+     * safe to call freely; sendChatMessage is the one that actually sends. Returns the same
+     * shape sendChatMessage would deliver minus the send.
      *
      * Mirrors the app's sendTextMessage: an existing room posts {room_id, message} to
      * v2/inbox/messages; a first message to a person posts {message, chat_id} to
@@ -1243,7 +1244,36 @@ export function createClient({ email, password, timezone, token, clientId, baseU
           path: "v2/inbox/messages",
           body: { room_id: room.room_id, message: text, ...(replyTo ? { reply_message_id: replyTo } : {}) },
         },
-        note: "prepared only, nothing was sent — sending is deliberately not implemented in this client.",
+        note: "prepared only, nothing was sent — use sendChatMessage (or `everfit chat-send`) to deliver it.",
+      };
+    },
+
+    /**
+     * SEND a chat message — the one method in this client that crosses that line. Composes via
+     * composeChatMessage (room resolution, body building) and then POSTs it. THIS WRITES: the
+     * other side sees the message. Undo with deleteChatMessage (the returned `undo` is the
+     * command) — though that leaves a 'deleted' tombstone, not silence. Round-trip verified
+     * 2026-12-20 (send, read back, soft-delete).
+     *
+     * Note on first messages (partnerId): the wire contract is the app's MessageRequest and the
+     * endpoint is real, but a live create could not be verified — the API refuses to message a
+     * client who has not joined yet ("You cannot message this client type"), and every joined
+     * client already has a room. See HACKING.md.
+     *
+     * @param {object} o  same as composeChatMessage: {message, roomId?, partnerId?, replyTo?}
+     */
+    async sendChatMessage({ message, roomId, partnerId, replyTo } = {}) {
+      const prepared = await this.composeChatMessage({ message, roomId, partnerId, replyTo });
+      const res = await send(prepared.request.method, prepared.request.path, prepared.request.body);
+      const m = res.data ?? res;
+      const key = m.message_id ?? m.key ?? null;
+      const room = m.room_id ?? prepared.to.room_id ?? null;
+      return {
+        room_id: room,
+        message_id: key,
+        text: m.content ?? prepared.request.body.message,
+        sent: true,
+        undo: key && room ? `everfit chat-delete ${room} ${key}` : null,
       };
     },
 

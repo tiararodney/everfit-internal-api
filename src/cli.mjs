@@ -463,6 +463,18 @@ try {
       );
       break;
     }
+    case "chat-send": {
+      if (!args.length) throw new Error('usage: chat-send <message> [--room <id>] [--partner <id>] [--reply <key>]  (they see it — undo: chat-delete)');
+      out(
+        await everfit.sendChatMessage({
+          message: args.join(" "),
+          roomId: opts.room,
+          partnerId: opts.partner,
+          replyTo: opts.reply,
+        }),
+      );
+      break;
+    }
     case "chat-edit": {
       if (args.length < 3) throw new Error("usage: chat-edit <room_id> <message_id> <new text...>");
       out(await everfit.editChatMessage({ roomId: args[0], messageId: args[1], content: args.slice(2).join(" ") }));
@@ -660,7 +672,9 @@ try {
           "  chat-rooms [search] [--archived]          my chat conversations (the coach chat)\n" +
           "  chat-messages [room_id] [--limit 20] [--before <message_key>]\n" +
           "  chat-compose <message> [--room <id>] [--partner <id>] [--reply <key>]\n" +
-          "      prepares the send request and stops there — nothing is sent\n" +
+          "      dry run: prepares the send request and stops there\n" +
+          "  chat-send <message> [--room <id>] [--partner <id>] [--reply <key>]\n" +
+          "      sends it (they see it); undo: chat-delete <room_id> <message_id>\n" +
           "  chat-edit <room_id> <message_id> <text> | chat-delete <room_id> <message_id>\n" +
           "  chat-react <room_id> <message_id> [type] | chat-unreact <room_id> <message_id>\n" +
           "  clients [search] [--archived]             my client roster (trainer accounts)\n" +
