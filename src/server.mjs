@@ -5,7 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { createClient } from "./client.mjs";
+import { createClient, markPrescribedDone } from "./client.mjs";
 import { storedClientOptions } from "./store.mjs";
 import pkg from "../package.json" with { type: "json" };
 
@@ -506,6 +506,55 @@ server.registerTool(
   json((a) =>
     everfit.addAssignment({ client: a.client_id, title: a.title, description: a.description, date: a.date, sections: a.sections }),
   ),
+);
+
+server.registerTool(
+  "log_workout",
+  {
+    description:
+      "Log a workout I did against one of my assignments (the app's tracking flow) — the " +
+      "assignment becomes 'completed' and my coach sees it. THIS WRITES REAL DATA — confirm " +
+      "which workout, and the note/rating if any, with me before calling. By default it logs the " +
+      "assignment as prescribed (every set done); pass sections only for a partial or edited log " +
+      "(the assignment's prescribed tree with sets marked is_completed). Returns an undo command.",
+    inputSchema: {
+      assignment_id: z.string().describe("from list_training_sessions"),
+      completed_note: z.string().optional().describe("the session note my coach sees"),
+      rating: z.number().int().min(1).max(5).optional(),
+      duration_minutes: z.number().positive().optional().describe("session length; default: now back to now"),
+      start: z.string().optional().describe("ISO session start; defaults to end minus duration"),
+      end: z.string().optional().describe("ISO session end; defaults to now"),
+      sections: z.array(z.any()).optional().describe("the assignment's prescribed tree with sets marked done; omit for as-prescribed"),
+    },
+  },
+  json(async (a) => {
+    let sections = a.sections;
+    if (!sections) {
+      const raw = await everfit.getTrainingSession(a.assignment_id, { raw: true });
+      sections = markPrescribedDone(raw.sections_target ?? raw.sections);
+    }
+    return everfit.logWorkout({
+      assignmentId: a.assignment_id,
+      sections,
+      completedNote: a.completed_note,
+      rating: a.rating,
+      durationMinutes: a.duration_minutes,
+      startDate: a.start,
+      end: a.end,
+    });
+  }),
+);
+
+server.registerTool(
+  "reset_workout",
+  {
+    description:
+      "Wipe what was logged against an assignment (trainer's client or me). THIS WRITES AND IS " +
+      "DESTRUCTIVE to logged data — only as the undo for log_workout (which returns the exact " +
+      "assignment_id), or when I explicitly ask to clear a session log.",
+    inputSchema: { assignment_id: z.string().describe("the assignment_id from log_workout") },
+  },
+  json((a) => everfit.resetWorkout(a.assignment_id)),
 );
 
 // Run directly (including via the npm bin symlink, hence realpath) => serve. Imported => don't.

@@ -110,6 +110,24 @@ export function summarizeAssignment(a) {
  * profileId is the client id, so a token alone is enough to make date-range queries.
  * Not verified — we only trust these claims for our own routing/expiry decisions.
  */
+/**
+ * Mark every set in an assignment's prescribed tree as completed — the common "I did the
+ * workout as prescribed" log. Input and output are the raw sections_target tree (as
+ * getTrainingSession(id, {raw: true}) returns it); ids pass through to the wire unchanged.
+ */
+export function markPrescribedDone(sections) {
+  return (sections ?? []).map((sec) => ({
+    ...sec,
+    exercises: (sec.exercises ?? []).map((ex) => ({
+      ...ex,
+      supersets: (ex.supersets ?? []).map((ss) => ({
+        ...ss,
+        training_sets: (ss.training_sets ?? []).map((s) => ({ ...s, is_completed: true })),
+      })),
+    })),
+  }));
+}
+
 /** One chat room (inbox conversation): the coach chat is the "direct" room. */
 export function summarizeChatRoom(r) {
   const partner = r.chat_user
@@ -592,6 +610,58 @@ export function createClient({ email, password, timezone, token, clientId, baseU
     /** One logged activity by id. */
     async getActivity(activityId) {
       return (await get(`log-activities/${activityId}`)).data;
+    },
+
+    /**
+     * Log a workout against an assignment — the app's tracking flow, POST
+     * workout/v2/assignment/{aid}/track. THIS WRITES REAL DATA my coach can see: the session
+     * becomes 'completed' (or partially logged, depending on the sets marked done). The schema
+     * was mapped field-by-field and round-trip verified 2026-12-20.
+     *
+     * Sections are the assignment's own prescribed tree (getTrainingSession(id, {raw: true})'s
+     * sections_target) with sets marked is_completed and their actual values — pass them through
+     * as-is, or use markPrescribedDone for the "did it as prescribed" case. Undo with
+     * resetWorkout (the returned `undo` field has the command).
+     *
+     * @param {object} o
+     * @param {string} o.assignmentId
+     * @param {Array}  o.sections        the assignment's sections_target, sets marked done
+     * @param {string} [o.completedNote] the session note my coach sees
+     * @param {number} [o.rating]        1-5
+     * @param {number} [o.durationMinutes] session length; or give startDate/end
+     * @param {string} [o.startDate]     ISO; defaults to end minus duration
+     * @param {string} [o.end]           ISO session end; defaults to now (the API calls it `date`)
+     */
+    async logWorkout({ assignmentId, sections, completedNote, rating, durationMinutes, startDate, end } = {}) {
+      if (!assignmentId) throw new Error("logWorkout needs an assignment id");
+      if (!sections?.length) throw new Error("logWorkout needs the assignment's sections with sets marked done — see markPrescribedDone");
+      const endAt = end ? new Date(end) : new Date();
+      if (Number.isNaN(endAt.getTime())) throw new Error(`unparseable end: ${end}`);
+      const startAt = startDate ? new Date(startDate) : durationMinutes ? new Date(endAt.getTime() - durationMinutes * 60_000) : endAt;
+      const body = {
+        timezone: tz,
+        start_date: startAt.toISOString(),
+        date: endAt.toISOString(), // the API calls the session end `date`, and wants it ISO
+        duration: Math.round((endAt - startAt) / 1000),
+        sections,
+        ...(completedNote != null ? { completed_note: completedNote } : {}),
+        ...(rating != null ? { rating } : {}),
+      };
+      const res = await send("POST", `workout/v2/assignment/${assignmentId}/track`, body);
+      const a = res.data ?? res;
+      return {
+        assignment_id: assignmentId,
+        status: statusName(a.status),
+        logged_sections: (a.sections_complete ?? []).length,
+        undo: `everfit workout-reset ${assignmentId}`,
+      };
+    },
+
+    /** Wipe what was logged against an assignment — the undo for logWorkout. */
+    async resetWorkout(assignmentId) {
+      if (!assignmentId) throw new Error("resetWorkout needs an assignment id");
+      await send("POST", `workout/v2/assignment/${assignmentId}/reset`);
+      return { assignment_id: assignmentId, logged: false };
     },
 
     /**

@@ -19,7 +19,7 @@
 import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
 import { Writable } from "node:stream";
-import { createClient, decodeToken } from "./client.mjs";
+import { createClient, decodeToken, markPrescribedDone } from "./client.mjs";
 import APPS from "./apps.json" with { type: "json" };
 import { clearSession, permissionWarning, readSession, sessionPath, storedClientOptions, writeSession } from "./store.mjs";
 
@@ -177,6 +177,40 @@ try {
       if (!args[0]) throw new Error("usage: workout <assignment_id> [--raw]");
       out(await everfit.getTrainingSession(args[0], { raw: flags.has("--raw") }));
       break;
+    case "workout-log": {
+      if (!args[0]) throw new Error("usage: workout-log <assignment_id> [--note ...] [--rating 1-5] [--duration 45] [--start ISO] [--end ISO] [--dry-run]");
+      // Prescribed-as-done by default: the assignment's own tree with every set marked complete.
+      const raw = await everfit.getTrainingSession(args[0], { raw: true });
+      const sections = markPrescribedDone(raw.sections_target ?? raw.sections);
+      if (flags.has("--dry-run")) {
+        out({
+          method: "POST",
+          path: `workout/v2/assignment/${args[0]}/track`,
+          note: "sections = the prescribed tree with all sets marked done",
+          completed_note: opts.note,
+          rating: opts.rating ? Number(opts.rating) : undefined,
+          duration_minutes: opts.duration ? Number(opts.duration) : undefined,
+        });
+        break;
+      }
+      out(
+        await everfit.logWorkout({
+          assignmentId: args[0],
+          sections,
+          completedNote: opts.note,
+          rating: opts.rating ? Number(opts.rating) : undefined,
+          durationMinutes: opts.duration ? Number(opts.duration) : undefined,
+          startDate: opts.start,
+          end: opts.end,
+        }),
+      );
+      break;
+    }
+    case "workout-reset": {
+      if (!args[0]) throw new Error("usage: workout-reset <assignment_id>  (undo for workout-log)");
+      out(await everfit.resetWorkout(args[0]));
+      break;
+    }
     case "profile":
       out(await everfit.getProfile());
       break;
@@ -438,6 +472,8 @@ try {
           "  sessions [--client <id>] [start] [end]    workouts, YYYY-MM-DD, default -7d..+14d\n" +
           "  days [--client <id>] [start] [end]        raw day-by-day payload, includes rest days\n" +
           "  workout <id> [--raw] | profile\n" +
+          "  workout-log <id> [--note ...] [--rating 1-5] [--duration 45] [--dry-run]\n" +
+          "      logs the workout as prescribed; undo with: workout-reset <id>\n" +
           "  activities [search]                       list activity types you can log\n" +
           "  log <activity> --duration <min> [--start <time>] [--end <time>]\n" +
           "      [--distance 7.22km] [--hr 126] [--calories 500] [--elevation 40m]\n" +

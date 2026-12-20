@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, symlinkSync, unli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mdy, setStr, sections, statusName, createClient, decodeToken, bodyMetricEntry, summarizeChatRoom, summarizeChatMessage, identityHeaders } from "../src/client.mjs";
+import { mdy, setStr, sections, statusName, createClient, decodeToken, bodyMetricEntry, summarizeChatRoom, summarizeChatMessage, identityHeaders, markPrescribedDone } from "../src/client.mjs";
 import { wireQuery } from "../src/firebase.mjs";
 import { summarizeClient } from "../src/coach.mjs";
 import { clearSession, permissionWarning, readSession, sessionPath, storedClientOptions, writeSession } from "../src/store.mjs";
@@ -1101,6 +1101,58 @@ assert.deepEqual(wireQuery({}), { i: ".key" });
     );
     await assert.rejects(c.addAssignment({ client: "c1", title: "x" }), /at least one section/);
     await assert.rejects(c.addAssignment({ title: "x", sections: [{}] }), /needs a client id/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+// --- training log: the app's track flow ({timezone, ISO start/end, sections}) and its undo ---
+{
+  // markPrescribedDone is the "did it as prescribed" mapping: every set completed, ids intact.
+  const tree = [
+    {
+      _id: "s1",
+      title: "Main",
+      exercises: [{ supersets: [{ _id: "ss1", exercise: "ex1", training_sets: [{ _id: "t1", reps: { value: "5" }, is_completed: false }] }] }],
+    },
+  ];
+  const done = markPrescribedDone(tree);
+  assert.equal(done[0].exercises[0].supersets[0].training_sets[0].is_completed, true);
+  assert.equal(done[0].exercises[0].supersets[0]._id, "ss1"); // ids pass through to the wire
+
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    sent.push({ u, method: init.method ?? "GET", body: init.body && JSON.parse(init.body) });
+    return new Response(
+      JSON.stringify(u.endsWith("/track") ? { data: { status: 2, sections_complete: [{}] } } : { data: {} }),
+      { headers: { "content-type": "application/json" } },
+    );
+  };
+  try {
+    const c = createClient({ token: jwt({ profileId: "c1", exp: inDays(10) }), clientId: "c1", timezone: "Europe/Berlin" });
+    const logged = await c.logWorkout({
+      assignmentId: "a1",
+      sections: done,
+      completedNote: "felt good",
+      rating: 4,
+      durationMinutes: 45,
+      end: "2026-12-31T10:45:00.000Z",
+    });
+    assert.equal(logged.status, "completed");
+    assert.equal(logged.undo, "everfit workout-reset a1");
+    const post = sent.find((s) => s.method === "POST" && s.u.endsWith("/track"));
+    assert.equal(post.body.timezone, "Europe/Berlin");
+    assert.equal(post.body.date, "2026-12-31T10:45:00.000Z"); // the session end — the API calls it `date`
+    assert.equal(post.body.duration, 2700); // seconds
+    assert.equal(post.body.completed_note, "felt good");
+    assert.equal(post.body.rating, 4);
+    assert.equal(post.body.sections[0].exercises[0].supersets[0].training_sets[0].is_completed, true);
+    await assert.rejects(c.logWorkout({ assignmentId: "a1" }), /sets marked done/);
+
+    await c.resetWorkout("a1");
+    assert.match(sent.find((s) => s.method === "POST" && s.u.endsWith("/reset")).u, /assignment\/a1\/reset$/);
   } finally {
     globalThis.fetch = realFetch;
   }

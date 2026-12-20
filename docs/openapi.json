@@ -1890,6 +1890,93 @@
           }
         }
       }
+    },
+    "/workout/v2/assignment/{aid}/track": {
+      "post": {
+        "summary": "Log a workout session (the app's tracking flow)",
+        "description": "RecordAssignmentRequest. The one endpoint where the API's date convention flips: `date` is the session END as ISO (not the usual MM-DD-YYYY), and `start_date` is ISO too. `timezone` is required first ('Please input timezone'), then the tree ('Exercises cannot be empty'): `sections` is the assignment's own sections_target with sets marked is_completed and their actual values — the ids pass through unchanged. completed_note and rating (int) land on the assignment and the coach sees them. status becomes 2 (completed) when the sets are done. Schema mapped field-by-field and round-trip verified 2026-12-20 (log, read back, reset).",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "timezone",
+                  "date",
+                  "sections"
+                ],
+                "properties": {
+                  "timezone": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "ISO session end"
+                  },
+                  "start_date": {
+                    "type": "string",
+                    "description": "ISO session start"
+                  },
+                  "duration": {
+                    "type": "integer",
+                    "description": "seconds"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "the prescribed tree with sets marked done"
+                  },
+                  "completed_note": {
+                    "type": "string"
+                  },
+                  "rating": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the updated assignment (sections_complete, status, rating)"
+          }
+        }
+      }
+    },
+    "/workout/v2/assignment/{aid}/reset": {
+      "post": {
+        "summary": "Reset a logged session",
+        "description": "Wipes sections_complete/rating/note — the undo for /track. Verified 2026-12-20.",
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "empty"
+          }
+        }
+      }
     }
   },
   "components": {
