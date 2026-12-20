@@ -734,10 +734,61 @@
     "/macro/set-macro-goal": {
       "post": {
         "summary": "Set a macro goal (one goal object per call)",
-        "description": "Normally the coach's domain. Body is a goal record: {type: 'training_day'|..., time, value: MacroValues}.",
+        "description": "Sets one day-type goal (usually the coach's to set). The body is MacroSetGoalRequest from the coach app: {client, type: 'training_day'|'rest_day', macro: {type: 'gram', calories, protein, carbs, fat}, setting: 'all_macro'|'protein_calories'|'calories_only'} — NOT the goal record the response returns. The server RECOMPUTES calories from the macros (protein*4 + carbs*4 + fat*9); the passed calories is advisory. Verified with a set/restore round trip 2026-12-20.",
         "responses": {
           "200": {
             "description": "Goal record"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "macro"
+                ],
+                "properties": {
+                  "client": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "setting": {
+                    "type": "string"
+                  },
+                  "macro": {
+                    "type": "object",
+                    "required": [
+                      "calories",
+                      "protein",
+                      "carbs",
+                      "fat"
+                    ],
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "calories": {
+                        "type": "number"
+                      },
+                      "protein": {
+                        "type": "number"
+                      },
+                      "carbs": {
+                        "type": "number"
+                      },
+                      "fat": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -745,7 +796,7 @@
     "/log-food-macros": {
       "post": {
         "summary": "Attach a food entry to a macro log",
-        "description": "Two-step model: macro/add-meal creates the macro log shell, this endpoint adds a food item to it. Requires `macro_log` (mongo id), `image` (non-empty), name_food, nutrition.",
+        "description": "Two-step model: macro/add-meal creates the macro log shell, this endpoint adds a food item to it. Requires `macro_log` (mongo id), `image` (non-empty), name_food, nutrition. The `image` field is validated as a URI — the app sends a photo URL; a placeholder URL satisfies it. Round-trip verified 2026-12-20.",
         "requestBody": {
           "required": true,
           "content": {
